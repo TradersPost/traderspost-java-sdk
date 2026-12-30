@@ -1,8 +1,12 @@
 package io.traderspost.stream;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.traderspost.internal.ApiClient;
+import io.traderspost.model.Bar;
+import io.traderspost.model.BarList;
+import io.traderspost.model.BarTimeframe;
 import io.traderspost.model.Order;
 import io.traderspost.model.Quote;
 import io.traderspost.model.StreamChannel;
@@ -10,6 +14,7 @@ import io.traderspost.model.TradingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Reads one JSON message of the stream into an event. It never throws: what it cannot read is an {@link StreamEvent.Unknown}. */
 final class StreamParser {
@@ -44,6 +49,8 @@ final class StreamParser {
                 return new StreamEvent.Hello(endpoint, raw, ts, json.path("session_id").asText(null), time(json, "expires_at"), json.path("heartbeat_interval_ms").asLong(25000));
             case "quote":
                 return new StreamEvent.QuoteUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json.path("source")), MAPPER.treeToValue(json.path("data"), Quote.class));
+            case "bar":
+                return new StreamEvent.BarUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json.path("source")), bar(json.path("data")));
             case "order":
                 JsonNode fill = json.path("fill");
                 return new StreamEvent.OrderUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json), json.path("seq").asLong(), json.path("event").asText(null),
@@ -69,8 +76,23 @@ final class StreamParser {
             case "access.changed":
                 return new StreamEvent.AccessChanged(endpoint, raw, ts, json.path("grant_version").asLong());
             default:
-                return null;
+                return appEvent(endpoint, type, raw, json, ts);
         }
+    }
+
+    /**
+     * An app event is told by its shape and not by its type, so a new kind of event is read without a new version of the SDK. Null for
+     * a message that is not one.
+     */
+    private static StreamEvent appEvent(StreamEndpoint endpoint, String type, String raw, JsonNode json, OffsetDateTime ts) {
+        OffsetDateTime occurredAt = time(json, "occurred_at");
+        if (occurredAt == null || !json.hasNonNull("event_id") || !json.hasNonNull("stream") || !json.hasNonNull("event")
+            || !json.hasNonNull("account_id") || !json.path("data").isObject()) {
+            return null;
+        }
+        Map<String, Object> data = MAPPER.convertValue(json.get("data"), new TypeReference<Map<String, Object>>() { });
+        return new StreamEvent.AppEvent(endpoint, StreamMessageType.fromValue(type), raw, ts, strings(json.path("subscriptions")), text(json, "stream"), text(json, "event"),
+            text(json, "event_id"), text(json, "account_id"), occurredAt, data);
     }
 
     /**
@@ -83,6 +105,10 @@ final class StreamParser {
                 return json.hasNonNull("session_id") && json.hasNonNull("expires_at");
             case "quote":
                 return json.path("data").isObject() && json.path("source").isObject();
+            case "bar":
+                JsonNode bar = json.path("data");
+                return json.path("source").isObject() && bar.hasNonNull("symbol") && bar.hasNonNull("timeframe") && bar.hasNonNull("session") && bar.hasNonNull("time")
+                    && bar.hasNonNull("open") && bar.hasNonNull("high") && bar.hasNonNull("low") && bar.hasNonNull("close") && bar.path("closed").isBoolean();
             case "order":
                 return json.path("data").isObject() && !json.path("data").isEmpty() && json.hasNonNull("connection_account_id") && json.hasNonNull("event");
             case "position":
@@ -110,10 +136,14 @@ final class StreamParser {
             if (stream.equals("orders")) {
                 orders.add(MAPPER.treeToValue(item, Order.class));
             } else {
-                positions.add(new StreamPosition(text(item, "symbol"), text(item, "asset_class"), text(item, "side"), text(item, "quantity"), text(item, "average_entry_price"), text(item, "unrealized_pl"), text(item, "market_value"), text(item, "current_price"), text(item, "underlying_symbol"), text(item, "strike_price"), text(item, "option_type"), text(item, "expiration_date")));
+                positions.add(new StreamPosition(text(item, "symbol"), text(item, "asset_class"), text(item, "side"), text(item, "quantity"), text(item, "average_entry_price"), text(item, "unrealized_pl"), text(item, "market_value"), text(item, "current_price"), text(item, "underlying_symbol"), text(item, "strike_price"), text(item, "option_type"), text(item, "expiration_date"), text(item, "cost_basis"), text(item, "lastday_price"), text(item, "unrealized_intraday_pl"), text(item, "value_currency"), text(item, "point_value"), text(item, "min_move"), text(item, "asset_id"), text(item, "ticker_id")));
             }
         }
         return new StreamEvent.Snapshot(endpoint, raw, ts, text(json, "subscription_id"), source(json), stream, json.path("seq").asLong(), time(json, "as_of"), text(json, "reason"), json.path("part").asInt(1), json.path("parts").asInt(1), orders, positions);
+    }
+
+    private static StreamBar bar(JsonNode data) throws java.io.IOException {
+        return new StreamBar(MAPPER.treeToValue(data, Bar.class), text(data, "symbol"), BarTimeframe.fromValue(text(data, "timeframe")), BarList.SessionEnum.fromValue(text(data, "session")), data.path("closed").asBoolean());
     }
 
     private static PositionChange change(JsonNode data) {

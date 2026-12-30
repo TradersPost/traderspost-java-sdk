@@ -5,11 +5,13 @@ import io.traderspost.model.Quote;
 import io.traderspost.model.StreamChannel;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Something a stream tells your program: a message of the API (a quote, an order, a position, a snapshot, a status...) or something
+ * Something a stream tells your program: a message of the API (a quote, a bar, an order, a position, a snapshot, an app event, a status...) or something
  * the client itself tells ({@link Reconnecting}, {@link Ended}). Check {@link #getType()} or use {@code instanceof}:
  *
  * <pre>{@code
@@ -26,11 +28,13 @@ import java.util.List;
  * <p><b>What is never null.</b> A message that lacks a field the protocol guarantees for its type is not delivered as that type: it
  * arrives as {@link Unknown} with its raw JSON, so the accessors below that say "never null" can be used without a check.
  * <ul>
- * <li>{@link Hello}: session id and expiry. {@link QuoteUpdate}: subscriptions, source and quote. {@link OrderUpdate}: subscriptions,
+ * <li>{@link Hello}: session id and expiry. {@link QuoteUpdate}: subscriptions, source and quote. {@link BarUpdate}: subscriptions, source and
+ * bar; only the volume of the bar may be null. {@link OrderUpdate}: subscriptions,
  * source (an account), sequence number, event and a non-empty order; only {@link OrderUpdate#getFill()} may be null.
  * {@link PositionUpdate}: subscriptions, source (an account) and the position with its symbol, side and quantity; its asset class
  * and average entry price may be null. {@link Snapshot}: subscription id, source (an account), stream, sequence, time, reason, chunk
  * numbers and both lists (one of them empty, never null).</li>
+ * <li>{@link AppEvent}: subscriptions, stream, event, event id, account id, time and data.</li>
  * <li>{@link AccountStatus} and {@link SourceStatus}: source, channel and state; the reason is null when the server gives none.
  * {@link ErrorMessage}: code and message, the id is null when no command caused it. {@link Goodbye}: the reason; the delay is null
  * when none was asked for.</li>
@@ -173,6 +177,56 @@ public abstract class StreamEvent {
          */
         public Quote getQuote() {
             return quote;
+        }
+    }
+
+    /**
+     * A candlestick bar, forming or closed. It is the whole bar: replace the one you hold with the same time. A closed bar can be sent
+     * again, corrected. Bars missed while disconnected are not sent again: read them with {@code client.bars()} when
+     * the subscription is acknowledged again.
+     */
+    public static final class BarUpdate extends StreamEvent {
+        private final List<String> subscriptions;
+        private final StreamSource source;
+        private final StreamBar bar;
+
+        BarUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, List<String> subscriptions, StreamSource source, StreamBar bar) {
+            super(endpoint, StreamMessageType.BAR, raw, ts);
+            this.subscriptions = Collections.unmodifiableList(subscriptions);
+            this.source = source;
+            this.bar = bar;
+        }
+
+        /**
+         * The subscription this frame is for.
+         *
+         * @return the ids
+         */
+        public List<String> getSubscriptions() {
+            return subscriptions;
+        }
+
+        /**
+         * Where the bar came from: an account or a market data feed.
+         *
+         * @return the source
+         */
+        public StreamSource getSource() {
+            return source;
+        }
+
+        /**
+         * The bar, with its symbol, timeframe and session.
+         *
+         * @return the bar, never null
+         */
+        public StreamBar getBar() {
+            return bar;
+        }
+
+        /** What names the bar: two events with the same one are two states of it. */
+        List<Object> identity() {
+            return Arrays.asList(source.getConnectionAccountId(), source.getSource(), bar.getSymbol(), bar.getTimeframe(), bar.getSession(), bar.getTime().toInstant(), subscriptions);
         }
     }
 
@@ -423,6 +477,96 @@ public abstract class StreamEvent {
          */
         public List<StreamPosition> getPositions() {
             return positions;
+        }
+    }
+
+    /**
+     * Something that happened on your TradersPost account, such as a signal received or a trade submitted, from the events endpoint.
+     * {@link #getType()} names the kind ({@code signal}, {@code trade}); kinds and events are added over time, so ignore what you do
+     * not know. There is no replay: read what you missed from REST after connecting. An event can arrive twice: drop a repeat by
+     * {@link #getEventId()}.
+     */
+    public static final class AppEvent extends StreamEvent {
+        private final List<String> subscriptions;
+        private final String stream;
+        private final String event;
+        private final String eventId;
+        private final String accountId;
+        private final OffsetDateTime occurredAt;
+        private final Map<String, Object> data;
+
+        AppEvent(StreamEndpoint endpoint, StreamMessageType type, String raw, OffsetDateTime ts, List<String> subscriptions, String stream, String event, String eventId, String accountId, OffsetDateTime occurredAt, Map<String, Object> data) {
+            super(endpoint, type, raw, ts);
+            this.subscriptions = Collections.unmodifiableList(subscriptions);
+            this.stream = stream;
+            this.event = event;
+            this.eventId = eventId;
+            this.accountId = accountId;
+            this.occurredAt = occurredAt;
+            this.data = Collections.unmodifiableMap(data);
+        }
+
+        /**
+         * The subscription this frame is for.
+         *
+         * @return the ids
+         */
+        public List<String> getSubscriptions() {
+            return subscriptions;
+        }
+
+        /**
+         * The channel, such as {@code signals} or {@code trades}.
+         *
+         * @return the channel
+         */
+        public String getStream() {
+            return stream;
+        }
+
+        /**
+         * What happened, such as {@code created} or {@code submitted} (more may come).
+         *
+         * @return the event
+         */
+        public String getEvent() {
+            return event;
+        }
+
+        /**
+         * The id of the event, the same when it arrives again.
+         *
+         * @return the id
+         */
+        public String getEventId() {
+            return eventId;
+        }
+
+        /**
+         * The TradersPost account it happened on.
+         *
+         * @return the id
+         */
+        public String getAccountId() {
+            return accountId;
+        }
+
+        /**
+         * When it happened.
+         *
+         * @return the time
+         */
+        public OffsetDateTime getOccurredAt() {
+            return occurredAt;
+        }
+
+        /**
+         * The ids to read it with over REST and whatever else the server says, unknown keys kept.
+         *
+         * @return the data, not to be changed
+         */
+        public Map<String, Object> getData() {
+            return data;
         }
     }
 

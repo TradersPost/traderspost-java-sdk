@@ -28,7 +28,7 @@ import java.util.function.Supplier;
  */
 public class TradersPostClient implements AutoCloseable {
     /** The version of this SDK, sent in the User-Agent. */
-    public static final String VERSION = "0.5.0";
+    public static final String VERSION = "0.6.0";
 
     /** The User-Agent every request carries. */
     public static final String USER_AGENT = "traderspost-java/" + VERSION;
@@ -48,6 +48,7 @@ public class TradersPostClient implements AutoCloseable {
     // Weak: a running stream is held by its own threads, one that is over and forgotten can be collected.
     private final Set<StreamSession> streams = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private final AccountResource account;
+    private final BarsResource bars;
     private final BrokersResource brokers;
     private final ConnectionAccountsResource connectionAccounts;
     private final ConnectionsResource connections;
@@ -107,6 +108,7 @@ public class TradersPostClient implements AutoCloseable {
         this.gatewayUrl = builder.gatewayUrl;
         this.connection = connection;
         this.account = new AccountResourceImpl(new AccountApi(connection));
+        this.bars = new BarsResourceImpl(new BarsApi(connection));
         this.brokers = new BrokersResourceImpl(new BrokersApi(connection));
         this.connectionAccounts = new ConnectionAccountsResourceImpl(new ConnectionAccountsApi(connection));
         this.connections = new ConnectionsResourceImpl(new ConnectionsApi(connection));
@@ -125,6 +127,11 @@ public class TradersPostClient implements AutoCloseable {
     /** The operations of the "Account" group of the API. */
     public AccountResource account() {
         return account;
+    }
+
+    /** The operations of the "Bars" group of the API. */
+    public BarsResource bars() {
+        return bars;
     }
 
     /** The operations of the "Brokers" group of the API. */
@@ -193,7 +200,7 @@ public class TradersPostClient implements AutoCloseable {
     }
 
     /**
-     * Streams quotes, orders and positions over WebSockets, which the client keeps open and reconnects for you. Say what you want and open it:
+     * Streams quotes, bars, orders and positions over WebSockets, which the client keeps open and reconnects for you. Say what you want and open it:
      * {@code client.stream().quotes("AAPL").ordersAndPositions().open()}. See {@link StreamBuilder}.
      *
      * @return a builder of a stream
@@ -400,6 +407,60 @@ public class TradersPostClient implements AutoCloseable {
         }
     }
 
+    /** The operations of the "Bars" group of the API. */
+    public interface BarsResource {
+
+        /**
+         * Get bars.
+         * <p>The broker's own historical candlesticks of one symbol, oldest first, read from the broker now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Follow them with the {@code bars} channel of the stream for the same account, symbol, timeframe and session: a bar is identified by its {@code time} in both, so a bar the stream sends replaces the one here. Stock prices are adjusted for splits and not for dividends. A broker without bars of the symbol is a 422, and no other source is read in its place. An Alpaca connection made before TradersPost asked Alpaca for market data access has no bars until you connect it again: the error says so with {@code next_step} {@code reconnect}.  Needs the {@code read:trading} scope.
+         * @param id The id of the connection account.
+         * @param symbol The symbol, in the formats a signal ticker accepts: a stock or ETF (AAPL), an OCC option contract (TSLA260831C00340000 or TSLA 260831C00340000), a futures root or dated contract (ES, ESZ2026), a crypto pair (BTC-USD) or a forex pair. Names come from {@code GET /v1/tickers}.
+         * @param timeframe How long each bar is: minutes (1m, 5m, 15m, 30m), hours (1h, 4h), 1d, 1w or 1mo.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        BarsListRequest list(String id, String symbol, BarTimeframe timeframe);
+
+        /**
+         * The same as {@link #list(String, String, BarTimeframe)}, with id as a {@link java.util.UUID} (sent in lowercase, hyphenated).
+         *
+         * @param id the id
+         * @param symbol the symbol
+         * @param timeframe the timeframe
+         * @return the same as the method with text ids
+         */
+        default BarsListRequest list(java.util.UUID id, String symbol, BarTimeframe timeframe) {
+            return list(id == null ? null : id.toString(), symbol, timeframe);
+        }
+
+        /**
+         * Get bars of a market data source.
+         * <p>Historical candlesticks of one symbol from a market data source TradersPost streams itself, oldest first: for a chart that needs no broker connection. {@code source} is an id of {@code hello.sources} on the stream ({@code traderspost} or {@code massive}). Follow them with the {@code bars} channel of the stream for the same source, symbol, timeframe and session: a bar is identified by its {@code time} in both. Stocks, crypto and forex. Stock prices are adjusted for splits and not for dividends.  Needs the {@code read:trading} scope.
+         * @param source The market data source: {@code traderspost}, what TradersPost uses itself, or {@code massive}.
+         * @param symbol The symbol, in the formats a signal ticker accepts: a stock or ETF (AAPL), an OCC option contract (TSLA260831C00340000 or TSLA 260831C00340000), a futures root or dated contract (ES, ESZ2026), a crypto pair (BTC-USD) or a forex pair. Names come from {@code GET /v1/tickers}.
+         * @param timeframe How long each bar is: minutes (1m, 5m, 15m, 30m), hours (1h, 4h), 1d, 1w or 1mo.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        BarsListMarketDataRequest listMarketData(String source, String symbol, BarTimeframe timeframe);
+    }
+
+    private static final class BarsResourceImpl implements BarsResource {
+        private final BarsApi api;
+
+        private BarsResourceImpl(BarsApi api) {
+            this.api = api;
+        }
+
+        @Override
+        public BarsListRequest list(String id, String symbol, BarTimeframe timeframe) {
+            return new BarsListRequest(api, id, symbol, timeframe);
+        }
+
+        @Override
+        public BarsListMarketDataRequest listMarketData(String source, String symbol, BarTimeframe timeframe) {
+            return new BarsListMarketDataRequest(api, source, symbol, timeframe);
+        }
+    }
+
     /** The operations of the "Brokers" group of the API. */
     public interface BrokersResource {
 
@@ -424,7 +485,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Get what a broker supports.
-         * <p>The order types, time in force values, order classes, bracket and trailing stop support, extended hours, options, index options and futures support, shorting, fractional quantity and quotes of a broker that can be connected to the account (<code>{id}</code> is its {@code id} or its {@code slug}), so an order can be built to fit it. Send {@code asset_class} to narrow them to one asset class. A new order through the API is sent as simple, bracket or oto, whatever else {@code order_classes} lists.  Needs the {@code read:account} scope.
+         * <p>The order types, time in force values, order classes, bracket and trailing stop support, extended hours, options, index options and futures support, shorting, fractional quantity and quotes of a broker that can be connected to the account (<code>{id}</code> is its {@code id} or its {@code slug}), so an order can be built to fit it, and what the broker reports about accounts, positions and orders, its limits, what it does in bulk, what it streams and how it is connected, so a client knows before it asks. Send {@code asset_class} to narrow them to one asset class. A new order through the API is sent as simple, bracket or oto, whatever else {@code order_classes} lists.  Needs the {@code read:account} scope.
          * @param id The id of the broker.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
@@ -651,7 +712,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Get the broker account.
-         * <p>The broker's own live view of the account of a connection account: its type, cash, equity, buying power and the balance per currency, read from the broker now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Every amount is a decimal string in US dollars. A figure the broker does not report is null, never a zero that reads as an empty account: {@code cash} for a broker that does not report cash, {@code buying_power} for one that does not report buying power. A broker that reports neither is a 422.  Needs the {@code read:trading} scope.
+         * <p>The broker's own live view of the account of a connection account: its type, cash, equity, buying power and the balance per currency, read from the broker now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Every amount is a decimal string in US dollars. A figure the broker does not report is null, never a zero that reads as an empty account: {@code cash} for a broker that does not report cash, {@code previous_equity} for one that does not report the day's P&amp;L of the account, {@code unrealized_pl} for one that does not send the open P&amp;L with the account (add up the {@code unrealized_pl} of its positions instead), {@code opened_at} for one that does not send the date, {@code buying_power} for one that does not report buying power. A broker that reports neither cash nor buying power is a 422.  Needs the {@code read:trading} scope.
          * @param id The id of the connection account.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
@@ -1790,7 +1851,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Get a quote.
-         * <p>The broker's own current quote of one symbol, read from the broker now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). {@code symbol} is a query parameter, so a space, a slash or a {@code !} in it is allowed once the URL is encoded. It works for stocks, OCC options, index options, futures and crypto. {@code bid}, {@code ask}, {@code last} and {@code mark} are decimal strings, null when the broker sent none; a broker that reports only a last price repeats it as bid and ask. {@code time} is when the broker says the quote was made and {@code status} says whether it is {@code realtime} or {@code delayed} ({@code unknown} when the broker does not say): compare {@code time} with the clock to judge how fresh it is. A broker without a quote API is a 422 and a symbol it has no quote for a 404, never a guessed price.  Needs the {@code read:trading} scope.
+         * <p>The current quote of one symbol from the broker connection, read now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). {@code symbol} is a query parameter, so a space, a slash or a {@code !} in it is allowed once the URL is encoded. It works for stocks, OCC options, index options, futures and crypto. {@code bid}, {@code ask}, {@code last} and {@code mark} are decimal strings, null when the broker sent none; a broker that reports only a last price repeats it as bid and ask. {@code quoted_at} is when the source says the quote was made and {@code status} says whether it is {@code realtime} or {@code delayed} ({@code unknown} when the source does not say): compare {@code quoted_at} with the clock to judge how fresh it is. {@code source} says who priced it: the broker, or the market data used in its place. That is {@code massive} for Webull, and for Interactive Brokers when its quote is delayed or missing. A TradersPost Paper account has no broker quote: it answers from the market data source you saved on it, else with {@code massive} for stocks and crypto and {@code alpaca} for options. Futures, indexes and index options have no quote there ({@code 404} {@code quote_not_found}) unless the source you saved covers them. The stream can answer differently for the same symbol: while the broker's quote is delayed, it sends TradersPost's own market data in its place, with {@code source} {@code traderspost}. A broker without a quote API is a 422 and a symbol it has no quote for a 404, never a guessed price.  Needs the {@code read:trading} scope.
          * @param id The id of the connection account.
          * @param symbol The symbol, in the formats a signal ticker accepts: a stock or ETF (AAPL), an OCC option contract (TSLA260831C00340000 or TSLA 260831C00340000), a futures root or dated contract (ES, ESZ2026), a crypto pair (BTC-USD) or a forex pair. Names come from {@code GET /v1/tickers}.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
@@ -1810,7 +1871,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Get quotes.
-         * <p>The broker's own current quotes of up to 25 symbols in one read, read from the broker now (never cached, so it counts once against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Each quote is the same object as {@code GET .../quote}. A symbol the broker has no quote for is not an error: it is listed in {@code missing}, and the quotes it did return still come back, in the order asked. A symbol asked twice is quoted once. A broker without a quote API is a 422, and a symbol that cannot be read, or more than 25, a 422 on {@code symbols}.  Needs the {@code read:trading} scope.
+         * <p>The current quotes of up to 25 symbols from the broker connection in one read, read now (never cached, so it counts once against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Each quote is the same object as {@code GET .../quote}. A symbol the broker has no quote for is not an error: it is listed in {@code missing}, and the quotes it did return still come back, in the order asked. A symbol asked twice is quoted once. A broker without a quote API is a 422, and a symbol that cannot be read, or more than 25, a 422 on {@code symbols}.  Needs the {@code read:trading} scope.
          * @param id The id of the connection account.
          * @param symbols The symbols to quote: a comma separated list of at most 25, each in any form a signal ticker accepts (AAPL, BRK.B, an OCC option such as "SPY 261120C185" with the space written as %20 or +, a crypto pair as BTC-USD or BTC/USD (BTCUSD reads as a stock unless {@code asset_class} is crypto), a futures contract such as MNQU2025). A symbol that cannot be read, or more than 25, is a 422 on {@code symbols}.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
@@ -2574,7 +2635,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Open a streaming session.
-         * <p>Opens the real-time connections of an API client. It answers with one endpoint for each kind of data the credential's scopes allow, each with its own {@code url} (use it exactly as given, it can change) and {@code ticket}: {@code endpoints.market} ({@code stream:market}) carries quotes, for broker accounts, TradersPost Paper accounts and market data sources, and {@code endpoints.trading} ({@code stream:trading}) carries the orders and positions of broker accounts. A credential with only one of the scopes gets only that endpoint. Open one WebSocket on each endpoint you use, with the ticket of that endpoint within 60 seconds: as <code>Authorization: Bearer &lt;ticket&gt;</code> on the upgrade, or, from a browser, which cannot set headers, as the subprotocol <code>ticket.&lt;ticket&gt;</code> next to {@code traderspost.v1}. A ticket is single use, is accepted only on its own endpoint and is never placed in the URL. The API credential itself is never sent to the stream. Both endpoints speak the same protocol; a channel sent to the endpoint that does not carry it is refused with {@code wrong_endpoint}. Leave {@code accounts} out to list every broker account of the account that the credential may read (accounts connected later are added), or name the ones you want listed: the selection shapes the {@code accounts} and {@code limits} of this answer only, and does not restrict what a socket can stream, which its own {@code accounts} subscription decides. It needs the {@code stream:market} scope for quotes, the {@code stream:trading} scope for orders and positions, or both; a credential with neither is refused. A TradersPost Paper account is a streamable account like any other, but it carries the {@code quotes} channel only (TradersPost has no orders or positions stream for it): it is listed in {@code accounts} with {@code channels: ["quotes"]}, you subscribe to its quotes by its id, and its quotes come from the market data source saved on it, else from TradersPost's own market data. Orders and positions need a broker account that streams, such as that broker's own paper account; {@code endpoints.trading} is opened only when an account carries them. With the {@code stream:market} scope a session is opened even for an account with no connection at all, with {@code accounts} empty, for TradersPost's own market data ({@code sources}). The answer is {@code 422} {@code no_streamable_accounts} only for a credential with {@code stream:trading} alone when no broker account can stream orders and positions. A session lasts about 15 minutes ({@code hello.expires_at} says exactly when): before it ends, call this again for new tickets and send each as {@code reauthorize} on its endpoint. A connection that never subscribed is closed after 120 seconds, one that pings with an {@code id} is closed after 60 seconds with nothing subscribed or about 75 of silence ({@code 4410}): connect again when you have something to watch. The limits in the answer ({@code max_message_bytes} included) come from the plan: {@code max_connections} applies to each endpoint on its own and {@code max_symbols} to the market endpoint. Read them rather than building them in. The stream protocol is documented in the Streaming guide and its AsyncAPI document.  Needs, by what the call acts on, one of: {@code stream:market}; {@code stream:trading}.
+         * <p>Opens the real-time connections of an API client. It answers with one endpoint for each kind of data the credential's scopes allow, each with its own {@code url} (use it exactly as given, it can change) and {@code ticket}: {@code endpoints.market} ({@code stream:market}) carries quotes and bars, for broker accounts, TradersPost Paper accounts and market data sources, and {@code endpoints.trading} ({@code stream:trading}) carries the orders and positions of broker accounts, and {@code endpoints.events} ({@code stream:events}) carries the account's app events (such as signals and trades). A credential gets only the endpoints its scopes allow. Open one WebSocket on each endpoint you use, with the ticket of that endpoint within 60 seconds: as <code>Authorization: Bearer &lt;ticket&gt;</code> on the upgrade, or, from a browser, which cannot set headers, as the subprotocol <code>ticket.&lt;ticket&gt;</code> next to {@code traderspost.v1}. A ticket is single use, is accepted only on its own endpoint and is never placed in the URL. The API credential itself is never sent to the stream. Every endpoint speaks the same protocol; a channel sent to the endpoint that does not carry it is refused with {@code wrong_endpoint}. Leave {@code accounts} out to list every broker account of the account that the credential may read (accounts connected later are added), or name the ones you want listed: the selection shapes the {@code accounts} and {@code limits} of this answer only, and does not restrict what a socket can stream, which its own {@code accounts} subscription decides. It needs the {@code stream:market} scope for quotes and bars, the {@code stream:trading} scope for orders and positions, or the {@code stream:events} scope for events; a credential with none of them is refused. A TradersPost Paper account is a streamable account like any other, but it carries the {@code quotes} and {@code bars} channels only (TradersPost has no orders or positions stream for it): it is listed in {@code accounts} with {@code channels: ["quotes", "bars"]}, you subscribe to its quotes and bars by its id, and they come from the market data source saved on it, else from TradersPost's own market data. Orders and positions need a broker account that streams, such as that broker's own paper account; {@code endpoints.trading} is opened only when an account carries them. With the {@code stream:market} scope a session is opened even for an account with no connection at all, with {@code accounts} empty, for TradersPost's own market data ({@code sources}). The answer is {@code 422} {@code no_streamable_accounts} only for a credential with {@code stream:trading} alone when no broker account can stream orders and positions. A session lasts about 15 minutes ({@code hello.expires_at} says exactly when): before it ends, call this again for new tickets and send each as {@code reauthorize} on its endpoint. A connection that never subscribed is closed after 120 seconds, one that pings with an {@code id} is closed after 60 seconds with nothing subscribed or about 75 of silence ({@code 4410}): connect again when you have something to watch. The events endpoint closes only a connection that never subscribed, with no {@code goodbye}. The limits in the answer ({@code max_message_bytes} included) come from the plan: {@code max_connections} applies to each endpoint on its own and {@code max_symbols} to the market endpoint. The events endpoint instead has fixed limits of 10 subscriptions a connection and 20 connections an account. Read them rather than building them in. The stream protocol is documented in the Streaming guide and its AsyncAPI document.  Needs, by what the call acts on, one of: {@code stream:market}; {@code stream:trading}; {@code stream:events}.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
         StreamingOpenRequest open();
@@ -2623,7 +2684,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Create a subscription.
-         * <p>Connects a strategy to a broker account: one of your own, or one of another account that you may subscribe to (list those with {@code GET /v1/strategies?owned=false}: the owner made it subscribable, and it is public, unlisted (reached by its id) or shared with you). Any other strategy is {@code strategy_unavailable}. Another account's strategy needs a broker that allows subscribing to other accounts' strategies, and the subscription is still yours: its settings, the broker account it trades through and whether it is on are yours to change, and it is turned off if the owner removes your access or stops sharing the strategy. A live subscription also needs the write:trading:live scope, and a paper subscription that submits its own orders the write:trading:paper scope. Send {@code enabled} as false to create it disabled. With {@code previewCreate} nothing is saved and the answer is not the subscription: it is {@code would_create}, with the strategy_id, connection_account_id, mode and enabled as read, the settings as sent in {@code fields}, and {@code dropped_exit_legs}; there is no id and no trade_configuration. When the broker cannot attach the strategy's exit orders to entry orders the subscription is created without them and {@code dropped_exit_legs} says which. There is no check against a duplicate: a create that runs twice makes two subscriptions, and each signal then trades twice. Send an Idempotency-Key when you may retry: a retry with it gets the first answer back, a refusal (a 4xx answer) does not use the key up, and any other failure keeps it, so the same key is refused with 409: list the subscriptions first, and only if it was not created send it again with a new key.  Needs the {@code write:config} scope.  Needs, by what the call acts on, one of: nothing more; {@code write:trading:paper}; {@code write:trading:live}; {@code write:trading:paper} and {@code write:trading:live}.
+         * <p>Connects a strategy to a broker account: one of your own, or one of another account that you may subscribe to (list those with {@code GET /v1/strategies?owned=false}: the owner made it subscribable, and it is public, unlisted (reached by its id) or shared with you). Any other strategy is {@code strategy_unavailable}. Another account's strategy needs a broker that allows subscribing to other accounts' strategies, and the subscription is still yours: its settings, the broker account it trades through and whether it is on are yours to change, and it is turned off if the owner removes your access or stops sharing the strategy. A live subscription also needs the write:trading:live scope, and a paper subscription that submits its own orders the write:trading:paper scope. Send {@code enabled} as false to create it disabled. With {@code previewCreate} nothing is saved and the answer is not the subscription: it is {@code would_create}, with the strategy_id, connection_account_id, mode and enabled as read, the settings as sent in {@code fields}, {@code dropped_exit_legs} and {@code warnings}; there is no id and no trade_configuration. When the broker cannot attach the strategy's exit orders to entry orders the subscription is created without them and {@code dropped_exit_legs} says which. Without {@code auto_submit} each trade waits for a person to approve it, and {@code warnings} says so. There is no check against a duplicate: a create that runs twice makes two subscriptions, and each signal then trades twice. Send an Idempotency-Key when you may retry: a retry with it gets the first answer back, a refusal (a 4xx answer) does not use the key up, and any other failure keeps it, so the same key is refused with 409: list the subscriptions first, and only if it was not created send it again with a new key.  Needs the {@code write:config} scope.  Needs, by what the call acts on, one of: nothing more; {@code write:trading:paper}; {@code write:trading:live}; {@code write:trading:paper} and {@code write:trading:live}.
          * @param body 
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
@@ -2632,7 +2693,7 @@ public class TradersPostClient implements AutoCloseable {
         /**
          * Preview: create a subscription.
          * <p>Sends the call as a dry run: nothing is changed, and the answer says what would happen. The write is the method without the preview prefix.
-         * Connects a strategy to a broker account: one of your own, or one of another account that you may subscribe to (list those with {@code GET /v1/strategies?owned=false}: the owner made it subscribable, and it is public, unlisted (reached by its id) or shared with you). Any other strategy is {@code strategy_unavailable}. Another account's strategy needs a broker that allows subscribing to other accounts' strategies, and the subscription is still yours: its settings, the broker account it trades through and whether it is on are yours to change, and it is turned off if the owner removes your access or stops sharing the strategy. A live subscription also needs the write:trading:live scope, and a paper subscription that submits its own orders the write:trading:paper scope. Send {@code enabled} as false to create it disabled. With {@code previewCreate} nothing is saved and the answer is not the subscription: it is {@code would_create}, with the strategy_id, connection_account_id, mode and enabled as read, the settings as sent in {@code fields}, and {@code dropped_exit_legs}; there is no id and no trade_configuration. When the broker cannot attach the strategy's exit orders to entry orders the subscription is created without them and {@code dropped_exit_legs} says which. There is no check against a duplicate: a create that runs twice makes two subscriptions, and each signal then trades twice. Send an Idempotency-Key when you may retry: a retry with it gets the first answer back, a refusal (a 4xx answer) does not use the key up, and any other failure keeps it, so the same key is refused with 409: list the subscriptions first, and only if it was not created send it again with a new key.  Needs the {@code write:config} scope.  Needs, by what the call acts on, one of: nothing more; {@code write:trading:paper}; {@code write:trading:live}; {@code write:trading:paper} and {@code write:trading:live}.
+         * Connects a strategy to a broker account: one of your own, or one of another account that you may subscribe to (list those with {@code GET /v1/strategies?owned=false}: the owner made it subscribable, and it is public, unlisted (reached by its id) or shared with you). Any other strategy is {@code strategy_unavailable}. Another account's strategy needs a broker that allows subscribing to other accounts' strategies, and the subscription is still yours: its settings, the broker account it trades through and whether it is on are yours to change, and it is turned off if the owner removes your access or stops sharing the strategy. A live subscription also needs the write:trading:live scope, and a paper subscription that submits its own orders the write:trading:paper scope. Send {@code enabled} as false to create it disabled. With {@code previewCreate} nothing is saved and the answer is not the subscription: it is {@code would_create}, with the strategy_id, connection_account_id, mode and enabled as read, the settings as sent in {@code fields}, {@code dropped_exit_legs} and {@code warnings}; there is no id and no trade_configuration. When the broker cannot attach the strategy's exit orders to entry orders the subscription is created without them and {@code dropped_exit_legs} says which. Without {@code auto_submit} each trade waits for a person to approve it, and {@code warnings} says so. There is no check against a duplicate: a create that runs twice makes two subscriptions, and each signal then trades twice. Send an Idempotency-Key when you may retry: a retry with it gets the first answer back, a refusal (a 4xx answer) does not use the key up, and any other failure keeps it, so the same key is refused with 409: list the subscriptions first, and only if it was not created send it again with a new key.  Needs the {@code write:config} scope.  Needs, by what the call acts on, one of: nothing more; {@code write:trading:paper}; {@code write:trading:live}; {@code write:trading:paper} and {@code write:trading:live}.
          * @param body 
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */

@@ -1,5 +1,6 @@
 package io.traderspost.stream;
 
+import io.traderspost.model.BarTimeframe;
 import io.traderspost.model.StreamingSession;
 import io.traderspost.TradersPostInvalidArgumentException;
 import java.net.http.HttpClient;
@@ -17,10 +18,12 @@ import java.util.function.Supplier;
  * StreamSession stream = client.stream()
  *     .quotes("AAPL", "MSFT")        // the market endpoint
  *     .ordersAndPositions()          // the trading endpoint
+ *     .appEvents()                   // the events endpoint
  *     .open();
  * }</pre>
  *
- * <p>The token needs {@code stream:market} for quotes and {@code stream:trading} for orders and positions. {@link #open()} makes no
+ * <p>The token needs {@code stream:market} for quotes and bars, {@code stream:trading} for orders and positions and {@code stream:events} for
+ * app events. {@link #open()} makes no
  * call: the sessions are opened by the stream's own threads, so a refusal (a bad token, a missing scope, streaming not enabled for
  * the account) arrives as the {@link StreamEvent.Ended} of the endpoint, and the stream then throws it.
  */
@@ -65,12 +68,34 @@ public final class StreamBuilder {
     }
 
     /**
+     * Subscribes to the candlestick bars of these symbols: once for each chart. {@link StreamSubscription#bars(BarTimeframe, String...)}
+     * can also name the account, the source or the session.
+     *
+     * @param timeframe how long each bar is
+     * @param symbols the symbols
+     * @return this builder
+     */
+    public StreamBuilder bars(BarTimeframe timeframe, String... symbols) {
+        return subscribe(StreamSubscription.bars(timeframe, symbols));
+    }
+
+    /**
      * Subscribes to the orders and the positions of all your accounts.
      *
      * @return this builder
      */
     public StreamBuilder ordersAndPositions() {
         return subscribe(StreamSubscription.ordersAndPositions());
+    }
+
+    /**
+     * Subscribes to the app events of your TradersPost account; see {@link StreamSubscription#appEvents(String...)}.
+     *
+     * @param channels the channels; none for {@code signals} and {@code trades}
+     * @return this builder
+     */
+    public StreamBuilder appEvents(String... channels) {
+        return subscribe(StreamSubscription.appEvents(channels));
     }
 
     /**
@@ -243,7 +268,7 @@ public final class StreamBuilder {
      */
     public StreamSession open() {
         if (subscriptions.isEmpty()) {
-            throw new IllegalStateException("Subscribe to something first: quotes(...), ordersAndPositions() or subscribe(...).");
+            throw new IllegalStateException("Subscribe to something first: quotes(...), bars(...), ordersAndPositions(), appEvents() or subscribe(...).");
         }
         String gateway = gatewayUrl;
         if (gateway != null && !gateway.trim().isEmpty()) {

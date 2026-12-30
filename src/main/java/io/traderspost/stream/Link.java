@@ -358,9 +358,7 @@ final class Link implements Runnable {
         }
         StreamingEndpoint target = StreamConfig.endpoint(session, endpoint);
         if (target == null) {
-            String reason = endpoint == StreamEndpoint.TRADING
-                ? "The session has no trading endpoint: the token lacks the stream:trading scope, or none of its accounts carries orders and positions (TradersPost Paper carries quotes only; a broker's own paper account streams orders). Poll the orders and positions over REST."
-                : "The session has no market endpoint: the token lacks the stream:market scope.";
+            String reason = noEndpoint();
             return new Outcome(0, reason, true, new TradersPostStreamException(reason, endpoint, 0), null, false).missing();
         }
         String subprotocol = session.getSubprotocol() == null ? SUBPROTOCOL : session.getSubprotocol();
@@ -392,6 +390,18 @@ final class Link implements Runnable {
         }
         endOpening();
         return serve(connection, mine);
+    }
+
+    /** Why a session without an address for this endpoint ends it. */
+    private String noEndpoint() {
+        switch (endpoint) {
+            case TRADING:
+                return "The session has no trading endpoint: the token lacks the stream:trading scope, or none of its accounts carries orders and positions (TradersPost Paper carries quotes and bars only; a broker's own paper account streams orders). Poll the orders and positions over REST.";
+            case EVENTS:
+                return "The session has no events endpoint: the token lacks the stream:events scope.";
+            default:
+                return "The session has no market endpoint: the token lacks the stream:market scope.";
+        }
     }
 
     /** A 4xx answer other than 408 and 429 (a bad or revoked token, no access, a refused request): asking again gets the same answer. */

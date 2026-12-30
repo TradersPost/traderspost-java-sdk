@@ -1,6 +1,8 @@
 package io.traderspost.stream;
 
 import io.traderspost.TradersPostInvalidArgumentException;
+import io.traderspost.model.BarSessionChoice;
+import io.traderspost.model.BarTimeframe;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -12,8 +14,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * What a stream asks the API for: the quotes of some symbols (on the market endpoint), or the orders and positions of your accounts
- * (on the trading endpoint). The client sends it after the {@code hello} of every socket, and again after every reconnect.
+ * What a stream asks the API for: the quotes or the bars of some symbols (on the market endpoint), the orders and positions of your accounts
+ * (on the trading endpoint), or the app events of your TradersPost account (on the events endpoint). The client sends it after the {@code hello} of every socket, and again after every reconnect.
  */
 public final class StreamSubscription {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -26,8 +28,10 @@ public final class StreamSubscription {
     private final List<String> assetClasses;
     private final List<String> events;
     private final Integer minIntervalMs;
+    private final BarTimeframe timeframe;
+    private final BarSessionChoice session;
 
-    private StreamSubscription(StreamEndpoint endpoint, List<String> channels, List<String> symbols, List<String> sources, List<String> accounts, List<String> assetClasses, List<String> events, Integer minIntervalMs) {
+    private StreamSubscription(StreamEndpoint endpoint, List<String> channels, List<String> symbols, List<String> sources, List<String> accounts, List<String> assetClasses, List<String> events, Integer minIntervalMs, BarTimeframe timeframe, BarSessionChoice session) {
         this.endpoint = endpoint;
         this.channels = channels;
         this.symbols = symbols;
@@ -36,6 +40,8 @@ public final class StreamSubscription {
         this.assetClasses = assetClasses;
         this.events = events;
         this.minIntervalMs = minIntervalMs;
+        this.timeframe = timeframe;
+        this.session = session;
     }
 
     /**
@@ -61,7 +67,38 @@ public final class StreamSubscription {
         if (symbols.isEmpty()) {
             throw new TradersPostInvalidArgumentException("At least one symbol is required.");
         }
-        return new StreamSubscription(StreamEndpoint.MARKET, Collections.singletonList("quotes"), new ArrayList<>(symbols), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null);
+        return new StreamSubscription(StreamEndpoint.MARKET, Collections.singletonList("quotes"), new ArrayList<>(symbols), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null, null, null);
+    }
+
+    /**
+     * The candlestick bars of these symbols, forming and closed, from the first of your accounts that has them. Subscribe once for each
+     * chart, and name the account or the source its history is read from: the bars of two sources differ.
+     *
+     * @param timeframe how long each bar is ({@code BarTimeframe._5M})
+     * @param symbols the symbols, in the spellings of the REST routes ({@code AAPL}, {@code BTC-USD}, {@code ESZ2026}); at least one
+     * @return the subscription
+     * @throws TradersPostInvalidArgumentException when there is no timeframe or no symbol
+     */
+    public static StreamSubscription bars(BarTimeframe timeframe, String... symbols) {
+        return bars(timeframe, Arrays.asList(symbols));
+    }
+
+    /**
+     * The candlestick bars of these symbols.
+     *
+     * @param timeframe how long each bar is
+     * @param symbols the symbols, at least one
+     * @return the subscription
+     * @throws TradersPostInvalidArgumentException when there is no timeframe or no symbol
+     */
+    public static StreamSubscription bars(BarTimeframe timeframe, Collection<String> symbols) {
+        if (timeframe == null) {
+            throw new TradersPostInvalidArgumentException("A timeframe is required.");
+        }
+        if (symbols.isEmpty()) {
+            throw new TradersPostInvalidArgumentException("At least one symbol is required.");
+        }
+        return new StreamSubscription(StreamEndpoint.MARKET, Collections.singletonList("bars"), new ArrayList<>(symbols), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null, timeframe, null);
     }
 
     /**
@@ -70,7 +107,7 @@ public final class StreamSubscription {
      * @return the subscription
      */
     public static StreamSubscription ordersAndPositions() {
-        return new StreamSubscription(StreamEndpoint.TRADING, Arrays.asList("orders", "positions"), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null);
+        return new StreamSubscription(StreamEndpoint.TRADING, Arrays.asList("orders", "positions"), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null, null, null);
     }
 
     /**
@@ -79,7 +116,7 @@ public final class StreamSubscription {
      * @return the subscription
      */
     public static StreamSubscription orders() {
-        return new StreamSubscription(StreamEndpoint.TRADING, Collections.singletonList("orders"), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null);
+        return new StreamSubscription(StreamEndpoint.TRADING, Collections.singletonList("orders"), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null, null, null);
     }
 
     /**
@@ -88,13 +125,27 @@ public final class StreamSubscription {
      * @return the subscription
      */
     public static StreamSubscription positions() {
-        return new StreamSubscription(StreamEndpoint.TRADING, Collections.singletonList("positions"), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null);
+        return new StreamSubscription(StreamEndpoint.TRADING, Collections.singletonList("positions"), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null, null, null);
     }
 
     /**
-     * Takes the quotes from these market data feeds of TradersPost ({@code massive}, {@code traderspost}; the {@code hello} of the market
+     * The app events of your TradersPost account, such as signals and trades (scope {@code stream:events}). They belong to the account
+     * and not to a broker connection, so there are no accounts, symbols or sources to name. Events that happen while you are not
+     * connected are not sent later. Not to be confused with {@link #events(String...)}, which narrows the events of orders.
+     *
+     * @param channels the channels ({@code signals}, {@code trades}, or one added later: the server refuses one it does not know);
+     *     none for {@code signals} and {@code trades}
+     * @return the subscription
+     */
+    public static StreamSubscription appEvents(String... channels) {
+        List<String> named = channels.length == 0 ? Arrays.asList("signals", "trades") : new ArrayList<>(Arrays.asList(channels));
+        return new StreamSubscription(StreamEndpoint.EVENTS, named, Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), Collections.<String>emptyList(), null, null, null);
+    }
+
+    /**
+     * Takes the quotes or the bars from these market data feeds of TradersPost ({@code massive}, {@code traderspost}; the {@code hello} of the market
      * socket lists them) too, or instead of an account's. Naming only sources leaves the accounts empty, so this works with no account
-     * at all: the quotes arrive with {@link StreamSource#getSource()} set and no account. (A TradersPost Paper account streams quotes itself, tagged
+     * at all: they arrive with {@link StreamSource#getSource()} set and no account. (A TradersPost Paper account streams quotes itself, tagged
      * with its own id, so it needs no source.)
      *
      * @param sources the ids of the feeds
@@ -103,7 +154,7 @@ public final class StreamSubscription {
      */
     public StreamSubscription sources(String... sources) {
         requireSome(sources, "sources");
-        return new StreamSubscription(endpoint, channels, symbols, new ArrayList<>(Arrays.asList(sources)), accounts, assetClasses, events, minIntervalMs);
+        return new StreamSubscription(endpoint, channels, symbols, new ArrayList<>(Arrays.asList(sources)), accounts, assetClasses, events, minIntervalMs, timeframe, session);
     }
 
     /**
@@ -120,7 +171,7 @@ public final class StreamSubscription {
         for (String id : connectionAccountIds) {
             ids.add(id == null ? null : id.toLowerCase(Locale.ROOT));
         }
-        return new StreamSubscription(endpoint, channels, symbols, sources, ids, assetClasses, events, minIntervalMs);
+        return new StreamSubscription(endpoint, channels, symbols, sources, ids, assetClasses, events, minIntervalMs, timeframe, session);
     }
 
     /**
@@ -132,7 +183,7 @@ public final class StreamSubscription {
      */
     public StreamSubscription assetClasses(String... classes) {
         requireSome(classes, "assetClasses");
-        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, new ArrayList<>(Arrays.asList(classes)), events, minIntervalMs);
+        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, new ArrayList<>(Arrays.asList(classes)), events, minIntervalMs, timeframe, session);
     }
 
     /**
@@ -144,7 +195,7 @@ public final class StreamSubscription {
      */
     public StreamSubscription events(String... orderEvents) {
         requireSome(orderEvents, "events");
-        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, assetClasses, new ArrayList<>(Arrays.asList(orderEvents)), minIntervalMs);
+        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, assetClasses, new ArrayList<>(Arrays.asList(orderEvents)), minIntervalMs, timeframe, session);
     }
 
     /**
@@ -154,7 +205,18 @@ public final class StreamSubscription {
      * @return a copy of this subscription that asks for it
      */
     public StreamSubscription minIntervalMs(int milliseconds) {
-        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, assetClasses, events, milliseconds);
+        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, assetClasses, events, milliseconds, timeframe, session);
+    }
+
+    /**
+     * The hours the bars of a stock cover: {@code REGULAR} (what the API sends when this is left out) or {@code EXTENDED}. Other markets
+     * have one session. Only bars have it: it changes nothing for other subscriptions.
+     *
+     * @param hours the session
+     * @return a copy of this subscription that asks for it
+     */
+    public StreamSubscription session(BarSessionChoice hours) {
+        return new StreamSubscription(endpoint, channels, symbols, sources, accounts, assetClasses, events, minIntervalMs, timeframe, hours);
     }
 
     // An empty list is left out of the command, which the gateway reads as no filter: every account, live ones included (and for sources, no feed).
@@ -213,6 +275,12 @@ public final class StreamSubscription {
         }
         if (minIntervalMs != null) {
             command.put("min_interval_ms", minIntervalMs);
+        }
+        if (timeframe != null) {
+            command.put("timeframe", timeframe.getValue());
+            if (session != null) {
+                command.put("session", session.getValue());
+            }
         }
         return command.toString();
     }

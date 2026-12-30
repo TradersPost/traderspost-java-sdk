@@ -114,7 +114,8 @@ class OAuthTablesTest {
                 a -> OAuth.builder().baseUrl(a).build(),
                 a -> OAuth.builder().authorizationEndpoint(a).build(),
                 a -> OAuth.builder().tokenEndpoint(a).build(),
-                a -> OAuth.builder().registrationEndpoint(a).build());
+                a -> OAuth.builder().registrationEndpoint(a).build(),
+                a -> OAuth.builder().revocationEndpoint(a).build());
             for (Consumer<String> setting : settings) {
                 if (ok) {
                     setting.accept(url);
@@ -283,7 +284,7 @@ class OAuthTablesTest {
             {"operations.protectedResource", "protectedResource"}, {"operations.protectedResourceAt", "protectedResourceAt"},
             {"operations.resourceMetadataUrl", "resourceMetadataUrl"}, {"operations.newCodeVerifier", "newCodeVerifier"}, {"operations.codeChallenge", "codeChallenge"},
             {"operations.newAuthorizationRequest", "newAuthorizationRequest"}, {"operations.parseCallback", "parseCallback"}, {"operations.exchange", "exchange"},
-            {"operations.refresh", "refresh"}, {"operations.register", "register"}, {"operations.clientMetadataDocumentJson", "toJson"},
+            {"operations.refresh", "refresh"}, {"operations.revoke", "revoke"}, {"operations.register", "register"}, {"operations.clientMetadataDocumentJson", "toJson"},
             {"operations.defaultScopes", "defaults"}, {"operations.tokenSet.expired", "expired"},
             {"types.oauth", "OAuth"}, {"types.config", "OAuth.Builder"}, {"types.error", "TradersPostOAuthException"}, {"types.oauthMetadata", "OAuthMetadata"},
             {"types.protectedResourceMetadata", "ProtectedResourceMetadata"}, {"types.registeredClient", "RegisteredClient"},
@@ -303,7 +304,7 @@ class OAuthTablesTest {
             {"registeredClientFields.tokenEndpointAuthMethod", "getTokenEndpointAuthMethod"},
             {"scopes.read:account", "READ_ACCOUNT"}, {"scopes.read:trading", "READ_TRADING"}, {"scopes.write:config", "WRITE_CONFIG"},
             {"scopes.write:trading:paper", "WRITE_TRADING_PAPER"}, {"scopes.write:trading:live", "WRITE_TRADING_LIVE"}, {"scopes.stream:market", "STREAM_MARKET"},
-            {"scopes.stream:trading", "STREAM_TRADING"}, {"scopes.defaults", "defaults"},
+            {"scopes.stream:trading", "STREAM_TRADING"}, {"scopes.stream:events", "STREAM_EVENTS"}, {"scopes.defaults", "defaults"},
         };
         for (String[] entry : names) {
             MIRROR.put(entry[0], entry[1]);
@@ -337,7 +338,7 @@ class OAuthTablesTest {
         assertEquals("OAuth.builder", operations.get("operations.construct"));
         assertMethod(OAuth.class, "builder");
         assertMethod(OAuth.Builder.class, operations.get("operations.withMetadata"));
-        for (String key : new String[] {"discover", "protectedResource", "protectedResourceAt", "newCodeVerifier", "codeChallenge", "newAuthorizationRequest", "parseCallback", "exchange", "refresh", "register"}) {
+        for (String key : new String[] {"discover", "protectedResource", "protectedResourceAt", "newCodeVerifier", "codeChallenge", "newAuthorizationRequest", "parseCallback", "exchange", "refresh", "revoke", "register"}) {
             assertMethod(OAuth.class, operations.get("operations." + key));
         }
         assertMethod(OAuth.class, operations.get("operations.resourceMetadataUrl"));
@@ -433,6 +434,7 @@ class OAuthTablesTest {
         OAuth.parseCallback("", "", "");
         TokenSet set = oauth.exchange("", "", "");
         oauth.refresh("");
+        oauth.revoke("");
         RegisteredClient client = oauth.register("", Collections.<String>emptyList());
         client.getClientId();
         client.getClientSecret();
@@ -456,7 +458,7 @@ class OAuthTablesTest {
         error.getStatus();
         error.getRetryAfter();
         error.getChallenge();
-        Scope[] all = {Scope.READ_ACCOUNT, Scope.READ_TRADING, Scope.WRITE_CONFIG, Scope.WRITE_TRADING_PAPER, Scope.WRITE_TRADING_LIVE, Scope.STREAM_MARKET, Scope.STREAM_TRADING};
+        Scope[] all = {Scope.READ_ACCOUNT, Scope.READ_TRADING, Scope.WRITE_CONFIG, Scope.WRITE_TRADING_PAPER, Scope.WRITE_TRADING_LIVE, Scope.STREAM_MARKET, Scope.STREAM_TRADING, Scope.STREAM_EVENTS};
         String[] codes = {TradersPostOAuthException.STATE_MISMATCH, TradersPostOAuthException.ISSUER_MISMATCH, TradersPostOAuthException.MISSING_CODE, TradersPostOAuthException.BAD_RESPONSE};
     }
 }

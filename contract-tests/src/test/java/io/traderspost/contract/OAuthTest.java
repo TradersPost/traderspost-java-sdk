@@ -634,6 +634,7 @@ class OAuthTest {
         assertThrows(TradersPostInvalidArgumentException.class, () -> oauth.exchange("c", "https://a/cb", "short"));
         assertThrows(TradersPostInvalidArgumentException.class, () -> oauth.exchange("c", "https://a/cb", null));
         assertThrows(TradersPostInvalidArgumentException.class, () -> oauth.refresh(""));
+        assertThrows(TradersPostInvalidArgumentException.class, () -> oauth.revoke(""));
         assertTrue(seen.isEmpty());
     }
 
@@ -672,9 +673,10 @@ class OAuthTest {
             assertThrows(TradersPostConfigurationException.class, () -> OAuth.builder().authorizationEndpoint(refused).build(), refused);
             assertThrows(TradersPostConfigurationException.class, () -> OAuth.builder().tokenEndpoint(refused).build(), refused);
             assertThrows(TradersPostConfigurationException.class, () -> OAuth.builder().registrationEndpoint(refused).build(), refused);
+            assertThrows(TradersPostConfigurationException.class, () -> OAuth.builder().revocationEndpoint(refused).build(), refused);
         }
         for (String allowed : new String[] {"https://api.example", "http://localhost", "http://localhost:8080", "http://LOCALHOST", "http://127.0.0.1:9", "http://[::1]:9"}) {
-            OAuth.builder().baseUrl(allowed).authorizationEndpoint(allowed + "/a").tokenEndpoint(allowed + "/t").registrationEndpoint(allowed + "/r").build();
+            OAuth.builder().baseUrl(allowed).authorizationEndpoint(allowed + "/a").tokenEndpoint(allowed + "/t").registrationEndpoint(allowed + "/r").revocationEndpoint(allowed + "/v").build();
         }
         assertTrue(seen.isEmpty());
     }
@@ -685,7 +687,7 @@ class OAuthTest {
             "https://api.example/\u0000", "https://api.example/ x", "https://api.example/\n", "https://api.example/\u007f", "https://api.example/a\tb"};
         for (String address : refused) {
             for (java.util.function.Function<String, OAuth.Builder> setting : Arrays.<java.util.function.Function<String, OAuth.Builder>>asList(
-                a -> OAuth.builder().baseUrl(a), a -> OAuth.builder().authorizationEndpoint(a), a -> OAuth.builder().tokenEndpoint(a), a -> OAuth.builder().registrationEndpoint(a))) {
+                a -> OAuth.builder().baseUrl(a), a -> OAuth.builder().authorizationEndpoint(a), a -> OAuth.builder().tokenEndpoint(a), a -> OAuth.builder().registrationEndpoint(a), a -> OAuth.builder().revocationEndpoint(a))) {
                 TradersPostConfigurationException failure = assertThrows(TradersPostConfigurationException.class, () -> setting.apply(address).build(), address);
                 assertPrintsNoPassword(failure);
             }
@@ -717,6 +719,9 @@ class OAuthTest {
         reply = "{\"issuer\":\"" + base + "\",\"registration_endpoint\":\"http://evil.example/register\"}";
         OAuthMetadata registration = oauth().build().discover();
         assertThrows(TradersPostConfigurationException.class, () -> OAuth.builder().withMetadata(registration));
+        reply = "{\"issuer\":\"" + base + "\",\"revocation_endpoint\":\"http://evil.example/revoke\"}";
+        OAuthMetadata revocation = oauth().build().discover();
+        assertThrows(TradersPostConfigurationException.class, () -> OAuth.builder().withMetadata(revocation));
         reply = "{\"issuer\":\"" + base + "\",\"authorization_endpoint\":\"https://api.example/authorize\",\"token_endpoint\":\"http://127.0.0.1:9/oauth/token\"}";
         OAuth.builder().withMetadata(oauth().build().discover()).build();
         assertThrows(TradersPostInvalidArgumentException.class, () -> oauth().build().protectedResourceAt("http://evil.example/.well-known/oauth-protected-resource"));
@@ -844,12 +849,14 @@ class OAuthTest {
         reply = "{\"issuer\":\"" + base + "\"}";
         OAuthMetadata missing = oauth().build().discover();
         for (OAuthMetadata metadata : new OAuthMetadata[] {blank, missing}) {
-            OAuth oauth = OAuth.builder().clientId("app-1").authorizationEndpoint("https://mine.example/authorize").tokenEndpoint(base + "/mine/token").registrationEndpoint(base + "/mine/register").withMetadata(metadata).build();
+            OAuth oauth = OAuth.builder().clientId("app-1").authorizationEndpoint("https://mine.example/authorize").tokenEndpoint(base + "/mine/token").registrationEndpoint(base + "/mine/register").revocationEndpoint(base + "/mine/revoke").withMetadata(metadata).build();
             assertTrue(oauth.newAuthorizationRequest("https://app.example/cb", Scope.defaults()).getUrl().startsWith("https://mine.example/authorize?"));
             seen.clear();
             reply = GOOD_TOKEN;
             oauth.refresh("r1");
             assertEquals("/mine/token", last().path);
+            oauth.revoke("r1");
+            assertEquals("/mine/revoke", last().path);
         }
         reply = "{\"issuer\":\"" + base + "\",\"token_endpoint\":\"" + base + "/theirs/token\"}";
         OAuthMetadata named = oauth().build().discover();
@@ -857,6 +864,27 @@ class OAuthTest {
         seen.clear();
         OAuth.builder().clientId("app-1").tokenEndpoint(base + "/mine/token").withMetadata(named).build().refresh("r1");
         assertEquals("/theirs/token", last().path);
+    }
+
+    @Test
+    void aRevokeNeedsNoBodyInTheAnswerAndGoesToTheAnnouncedEndpoint() throws Exception {
+        reply = "{\"issuer\":\"" + base + "\",\"revocation_endpoint\":\"" + base + "/elsewhere\"}";
+        OAuthMetadata announced = oauth().build().discover();
+
+        reply = "";
+        oauth().clientId("app-1").build().revoke("r1");
+        assertEquals("/oauth/revoke", last().path);
+        assertEquals("POST", last().method);
+        assertEquals(Map.of("token", "r1", "client_id", "app-1"), last().form());
+
+        reply = "not JSON";
+        oauth().clientId("app-1").withMetadata(announced).build().revoke("r1");
+        assertEquals("/elsewhere", last().path);
+
+        status = 307;
+        TradersPostOAuthException redirect = assertThrows(TradersPostOAuthException.class, () -> oauth().clientId("app-1").build().revoke("r1"));
+        assertEquals(TradersPostOAuthException.BAD_RESPONSE, redirect.getCode());
+        assertEquals(307, redirect.getStatus());
     }
 
     @Test

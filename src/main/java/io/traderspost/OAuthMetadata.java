@@ -11,6 +11,7 @@ public final class OAuthMetadata {
     private final String authorizationEndpoint;
     private final String tokenEndpoint;
     private final String registrationEndpoint;
+    private final String revocationEndpoint;
     private final List<String> scopesSupported;
     private final List<String> responseTypesSupported;
     private final List<String> grantTypesSupported;
@@ -24,6 +25,7 @@ public final class OAuthMetadata {
         this.authorizationEndpoint = text(json, "authorization_endpoint");
         this.tokenEndpoint = text(json, "token_endpoint");
         this.registrationEndpoint = text(json, "registration_endpoint");
+        this.revocationEndpoint = text(json, "revocation_endpoint");
         this.scopesSupported = strings(json, "scopes_supported");
         this.responseTypesSupported = strings(json, "response_types_supported");
         this.grantTypesSupported = strings(json, "grant_types_supported");
@@ -69,6 +71,11 @@ public final class OAuthMetadata {
     /** @return where an app registers, or null */
     public String getRegistrationEndpoint() {
         return registrationEndpoint;
+    }
+
+    /** @return where an app revokes a token, or null */
+    public String getRevocationEndpoint() {
+        return revocationEndpoint;
     }
 
     /** @return the scopes the server knows, as it writes them */

@@ -158,6 +158,33 @@ class OAuthContractTest {
     }
 
     @Test
+    void revokingARefreshTokenEndsItsGrant() throws Exception {
+        OAuth oauth = oauth("contract-public").build();
+        String token = oauth.refresh("contract-rot-java-revoke.0").getRefreshToken();
+
+        // The second call is the one an app makes that got no answer to the first.
+        oauth.revoke(token);
+        oauth.revoke(token);
+        List<String> sent = bodiesTo("/oauth/revoke");
+        assertEquals(2, sent.size());
+        assertEquals("contract-rot-java-revoke.1", pairs(sent.get(0)).get("token"));
+
+        refused("a renewal after the revoke", "invalid_grant", () -> oauth.refresh(token));
+        refused("a token of another client", "invalid_grant", () -> oauth.revoke("contract-other-client"));
+    }
+
+    @Test
+    void aConfidentialAppRevokesWithItsSecret() {
+        for (ClientAuthMethod method : new ClientAuthMethod[] {ClientAuthMethod.CLIENT_SECRET_POST, ClientAuthMethod.CLIENT_SECRET_BASIC}) {
+            oauth("contract-confidential").clientSecret("contract-secret").clientAuth(method).build().revoke("contract-refresh");
+            OAuth wrong = oauth("contract-confidential").clientSecret("wrong").clientAuth(method).build();
+            TradersPostOAuthException refusal = assertThrows(TradersPostOAuthException.class, () -> wrong.revoke("contract-refresh"));
+            assertEquals("invalid_client", refusal.getCode(), method.toString());
+            assertEquals(401, refusal.getStatus(), method.toString());
+        }
+    }
+
+    @Test
     void registeringAnAppAndReadingTheProtectedResource() {
         OAuth oauth = OAuth.builder().baseUrl(baseUrl).build();
         RegisteredClient publicApp = oauth.register("My app", Collections.singletonList("https://app.example/cb"));

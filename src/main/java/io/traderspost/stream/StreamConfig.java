@@ -72,7 +72,7 @@ final class StreamConfig {
     /** A {@code Retry-After} is honoured up to this (one hour): a hostile one of ten years must not stall the stream. */
     static final Duration LONGEST_RETRY_AFTER = Duration.ofHours(1);
 
-    /** A ticket is shared with the other endpoint only while it has at least this long to live. */
+    /** A ticket is shared with another endpoint only while it has at least this long to live. */
     private static final Duration TICKET_MARGIN = Duration.ofSeconds(10);
 
     private final ReentrantLock sessionLock = new ReentrantLock();
@@ -80,8 +80,8 @@ final class StreamConfig {
     private final Set<StreamEndpoint> served = EnumSet.noneOf(StreamEndpoint.class);
 
     /**
-     * A session for the endpoint {@code who}. One request to open a session gives a ticket for each endpoint, so the market and the
-     * trading endpoint share it: the last session opened is handed to an endpoint that has not used it yet, while its ticket for that
+     * A session for the endpoint {@code who}. One request to open a session gives a ticket for each endpoint, so the market, trading
+     * and events endpoints share it: the last session opened is handed to an endpoint that has not used it yet, while its ticket for that
      * endpoint is still good, and a new one is opened only when it cannot be. A ticket works once, so an endpoint never gets one twice.
      */
     StreamingSession session(StreamEndpoint who) {
@@ -106,7 +106,14 @@ final class StreamConfig {
         if (session.getEndpoints() == null) {
             return null;
         }
-        return who == StreamEndpoint.MARKET ? session.getEndpoints().getMarket() : session.getEndpoints().getTrading();
+        switch (who) {
+            case MARKET:
+                return session.getEndpoints().getMarket();
+            case TRADING:
+                return session.getEndpoints().getTrading();
+            default:
+                return session.getEndpoints().getEvents();
+        }
     }
 
     private boolean usable(StreamingSession session, StreamEndpoint who) {
