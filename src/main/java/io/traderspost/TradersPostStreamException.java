@@ -9,7 +9,7 @@ import io.traderspost.stream.StreamSubscription;
  * of the client ({@code 4400}), a newer connection replaced this one ({@code 4409}, unless {@code reconnectWhenReplaced(true)}), the
  * WebSocket handshake was refused for good ({@link #getStatus()} is its HTTP status), or the session has no endpoint for what was
  * subscribed to, or the server refused a subscription and no other one was accepted or waiting
- * for an answer ({@link #getSubscription()}). Both endpoints are closed. A session the API refuses is raised as its own type, such as
+ * for an answer ({@link #getSubscription()}). Every endpoint is closed. A session the API refuses is raised as its own type, such as
  * {@link TradersPostAuthenticationException}.
  */
 public class TradersPostStreamException extends TradersPostException {

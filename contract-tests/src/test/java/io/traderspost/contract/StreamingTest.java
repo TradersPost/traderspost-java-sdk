@@ -15,11 +15,14 @@ import io.traderspost.TradersPostConfigurationException;
 import io.traderspost.TradersPostException;
 import io.traderspost.TradersPostInvalidArgumentException;
 import io.traderspost.TradersPostStreamException;
+import io.traderspost.model.BarSessionChoice;
+import io.traderspost.model.BarTimeframe;
 import io.traderspost.model.StreamingEndpoint;
 import io.traderspost.model.StreamingEndpoints;
 import io.traderspost.model.StreamingSession;
 import io.traderspost.stream.Overflow;
 import io.traderspost.stream.PositionChange;
+import io.traderspost.stream.StreamBar;
 import io.traderspost.stream.StreamBuilder;
 import io.traderspost.stream.StreamClock;
 import io.traderspost.stream.StreamConnectException;
@@ -53,6 +56,11 @@ class StreamingTest {
     private static final String PONG = "{\"type\":\"pong\",\"id\":\"p\"}";
     private static final String QUOTE = "{\"type\":\"quote\",\"subscriptions\":[\"sub_1\"],\"source\":{\"connection_account_id\":\"acc\",\"mode\":\"paper\",\"broker_slug\":\"alpaca\",\"platform_broker_slug\":\"alpaca\"},"
         + "\"data\":{\"symbol\":\"AAPL\",\"asset_class\":\"us_equity\",\"bid\":\"191.68\",\"ask\":\"191.71\",\"last\":\"191.695\",\"mark\":null,\"quoted_at\":\"2026-01-02T15:04:05Z\",\"status\":\"realtime\",\"source\":\"sip\"},\"ts\":\"2026-01-02T15:04:06Z\"}";
+
+    private static String bar(String timeframe, String time, String close, boolean closed) {
+        return "{\"type\":\"bar\",\"subscriptions\":[\"sub_1\"],\"source\":{\"source\":\"massive\"},\"data\":{\"symbol\":\"AAPL\",\"timeframe\":\"" + timeframe + "\",\"session\":\"regular\",\"time\":\"2026-01-02T" + time
+            + ":00Z\",\"open\":\"189.10\",\"high\":\"189.40\",\"low\":\"189.00\",\"close\":\"" + close + "\",\"volume\":null,\"closed\":" + closed + "},\"ts\":\"2026-01-02T15:04:06Z\"}";
+    }
 
     private final FakeStreamConnector connector = new FakeStreamConnector();
     private final FakeStreamConnector.Clock clock = new FakeStreamConnector.Clock();
@@ -280,6 +288,87 @@ class StreamingTest {
     }
 
     @Test
+    void barsAreSubscribedToWithTheirTimeframeAndSessionAndAgainAfterAReconnect() throws Exception {
+        StreamSession stream = start(builder().subscribe(StreamSubscription.bars(BarTimeframe._5M, "AAPL").session(BarSessionChoice.EXTENDED).accounts("a1")));
+        FakeStreamConnector.Conn first = connector.awaitConnection(0);
+        until(() -> first.count("\"op\":\"subscribe\"") == 1);
+        String rest = "\"channels\":[\"bars\"],\"symbols\":[\"AAPL\"],\"accounts\":[{\"connection_account_id\":\"a1\"}],\"timeframe\":\"5m\",\"session\":\"extended\"}";
+        assertTrue(first.sent.get(0).endsWith(rest), first.sent.get(0));
+        assertEquals("market-ticket-1", first.ticket);
+
+        first.serverClose(1006, "");
+        clock.advance(await(stream, StreamEvent.Reconnecting.class).getDelay());
+
+        FakeStreamConnector.Conn second = connector.awaitConnection(1);
+        until(() -> second.count("\"op\":\"subscribe\"") == 1);
+        assertTrue(second.sent.get(0).endsWith(rest), second.sent.get(0));
+    }
+
+    @Test
+    void barsNeedATimeframeAndASymbolAndQuotesSendNoSession() throws Exception {
+        assertThrows(TradersPostInvalidArgumentException.class, () -> StreamSubscription.bars(null, "AAPL"));
+        assertThrows(TradersPostInvalidArgumentException.class, () -> StreamSubscription.bars(BarTimeframe._1M));
+
+        start(builder().subscribe(StreamSubscription.quotes("AAPL").session(BarSessionChoice.REGULAR)));
+        FakeStreamConnector.Conn socket = connector.awaitConnection(0);
+        until(() -> socket.count("\"op\":\"subscribe\"") == 1);
+        assertFalse(socket.sent.get(0).contains("session"), socket.sent.get(0));
+    }
+
+    @Test
+    void aBarIsTheRestBarWithItsSeriesAndOneWithoutItsDataIsUnknown() throws Exception {
+        StreamSession stream = start(builder().bars(BarTimeframe._1M, "AAPL"));
+        FakeStreamConnector.Conn socket = connector.awaitConnection(0);
+        socket.server(bar("1m", "15:04", "189.20", false));
+        socket.server(bar("2m", "15:04", "189.20", true).replace("regular", "overnight"));
+        socket.server(bar("1m", "15:04", "189.20", false).replace("\"open\":\"189.10\",", ""));
+
+        StreamEvent.BarUpdate update = await(stream, StreamEvent.BarUpdate.class);
+        assertEquals(StreamMessageType.BAR, update.getType());
+        assertEquals("massive", update.getSource().getSource());
+        assertEquals(List.of("sub_1"), update.getSubscriptions());
+        StreamBar bar = update.getBar();
+        io.traderspost.model.Bar asInRest = bar;
+        assertEquals(Instant.parse("2026-01-02T15:04:00Z"), asInRest.getTime().toInstant());
+        assertEquals("189.10 189.40 189.00 189.20", asInRest.getOpen() + " " + asInRest.getHigh() + " " + asInRest.getLow() + " " + asInRest.getClose());
+        assertNull(asInRest.getVolume());
+        assertEquals("AAPL", bar.getSymbol());
+        assertEquals(BarTimeframe._1M, bar.getTimeframe());
+        assertEquals("regular", bar.getSession().getValue());
+        assertFalse(bar.isClosed());
+
+        StreamBar later = await(stream, StreamEvent.BarUpdate.class).getBar();
+        assertEquals("2m overnight", later.getTimeframe() + " " + later.getSession(), "a value from the future is kept");
+        assertTrue(later.isClosed());
+        assertNotEquals(bar, later);
+        assertEquals(StreamMessageType.BAR, await(stream, StreamEvent.Unknown.class).getType());
+    }
+
+    @Test
+    void dropOldestDropsAFormingBarOnlyForANewerStateOfTheSameBar() throws Exception {
+        StreamSession stream = start(builder().queueCapacity(4).overflow(Overflow.DROP_OLDEST).bars(BarTimeframe._1M, "AAPL"));
+        FakeStreamConnector.Conn socket = connector.awaitConnection(0);
+        await(stream, StreamEvent.Hello.class);
+        socket.server(bar("1m", "15:04", "1", false));
+        socket.server(bar("1m", "15:04", "2", false));
+        socket.server(bar("1m", "15:04", "3", true));
+        socket.server(bar("1m", "15:05", "4", false));
+        socket.server(bar("5m", "15:05", "5", false));
+        socket.server(bar("1m", "15:05", "6", false));
+        socket.server(bar("5m", "15:10", "7", false));
+        // Every bar that waits is the last state of its own, or closed: this correction waits for room.
+        socket.server(bar("1m", "15:04", "8", true));
+        until(() -> stream.getDroppedEvents() == 3);
+
+        List<String> closes = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            closes.add(await(stream, StreamEvent.BarUpdate.class).getBar().getClose());
+        }
+        assertEquals(List.of("3", "5", "6", "7", "8"), closes);
+        assertEquals(3, stream.getDroppedEvents());
+    }
+
+    @Test
     void readsQuotesOrdersPositionsAndSnapshotsAsTypedEventsWithDecimalStrings() throws Exception {
         StreamSession stream = start(builder().subscribe(StreamSubscription.ordersAndPositions()));
         FakeStreamConnector.Conn socket = connector.awaitConnection(0);
@@ -366,7 +455,7 @@ class StreamingTest {
         StreamEvent.Ended ended = await(stream, StreamEvent.Ended.class);
 
         assertEquals(StreamEndpoint.TRADING, ended.getEndpoint());
-        assertTrue(ended.getReason().contains("no trading endpoint") && !ended.getReason().contains("cannot stream") && ended.getReason().contains("carries quotes only"), ended.getReason());
+        assertTrue(ended.getReason().contains("no trading endpoint") && !ended.getReason().contains("cannot stream") && ended.getReason().contains("carries quotes and bars only"), ended.getReason());
         TradersPostStreamException thrown = raised(stream);
         assertSame(ended.getCause(), thrown);
         assertEquals(StreamEndpoint.TRADING, thrown.getEndpoint());
@@ -1272,6 +1361,79 @@ class StreamingTest {
     }
 
     @Test
+    void aQuoteCarriesItsInstrumentValuesAndItsAccountConversionOrNulls() throws Exception {
+        StreamSession stream = start(builder().subscribe(StreamSubscription.quotes("EUR/USD")));
+        FakeStreamConnector.Conn socket = connector.awaitConnection(0);
+        socket.server("{\"type\":\"quote\",\"ts\":\"2027-01-01T00:00:00Z\",\"subscriptions\":[\"sub_1\"],\"source\":{\"source\":\"massive\"},\"data\":{\"symbol\":\"EUR/USD\",\"asset_class\":\"forex\",\"bid\":\"1.0801\",\"ask\":\"1.0803\",\"last\":\"1.0802\",\"mark\":null,\"quoted_at\":null,\"status\":\"realtime\",\"source\":\"oanda\",\"point_value\":\"21\",\"min_move\":\"0.00001\",\"base_min_move\":\"0.5\",\"account_conversion\":{\"position_value\":\"1.11\",\"gain\":\"2.22\",\"loss\":\"3.33\"}}}");
+        socket.server("{\"type\":\"quote\",\"ts\":\"2027-01-01T00:00:00Z\",\"subscriptions\":[\"sub_1\"],\"source\":{\"source\":\"massive\"},\"data\":{\"symbol\":\"EUR/USD\",\"asset_class\":\"forex\",\"bid\":\"1.0801\",\"ask\":\"1.0803\",\"last\":\"1.0802\",\"mark\":null,\"quoted_at\":null,\"status\":\"realtime\",\"source\":\"oanda\",\"point_value\":null,\"min_move\":null,\"base_min_move\":null,\"account_conversion\":null}}");
+
+        io.traderspost.model.Quote full = await(stream, StreamEvent.QuoteUpdate.class).getQuote();
+        assertEquals("21", full.getPointValue());
+        assertEquals("0.00001", full.getMinMove());
+        assertEquals("0.5", full.getBaseMinMove());
+        assertEquals("1.11", full.getAccountConversion().getPositionValue());
+        assertEquals("2.22", full.getAccountConversion().getGain());
+        assertEquals("3.33", full.getAccountConversion().getLoss());
+        io.traderspost.model.Quote none = await(stream, StreamEvent.QuoteUpdate.class).getQuote();
+        assertNull(none.getPointValue());
+        assertNull(none.getMinMove());
+        assertNull(none.getBaseMinMove());
+        assertNull(none.getAccountConversion());
+    }
+
+    @Test
+    void aPositionSnapshotCarriesEveryFieldUnderItsOwnNameAndNullWhereThereIsNone() throws Exception {
+        StreamSession stream = start(builder().subscribe(StreamSubscription.ordersAndPositions()));
+        FakeStreamConnector.Conn socket = connector.awaitConnection(0);
+        socket.server("{\"type\":\"snapshot\",\"ts\":\"2027-01-01T00:00:00Z\",\"subscription_id\":\"sub_1\",\"connection_account_id\":\"acc\",\"mode\":\"paper\",\"broker_slug\":\"alpaca\",\"platform_broker_slug\":\"alpaca\",\"stream\":\"positions\",\"seq\":9,\"as_of\":\"2027-01-01T00:00:00Z\",\"reason\":\"subscribe\",\"part\":1,\"parts\":1,\"data\":[{\"symbol\":\"ESZ7\",\"asset_class\":\"futures\",\"side\":\"long\",\"quantity\":\"1\",\"average_entry_price\":\"2\",\"unrealized_pl\":\"3\",\"market_value\":\"4\",\"current_price\":\"5\",\"cost_basis\":\"6\",\"lastday_price\":\"7\",\"unrealized_intraday_pl\":\"8\",\"value_currency\":\"CHF\",\"point_value\":\"9\",\"min_move\":\"10\",\"asset_id\":\"asset-11\",\"ticker_id\":\"ticker-12\",\"underlying_symbol\":\"ES\",\"strike_price\":\"13\",\"option_type\":\"call\",\"expiration_date\":\"2027-03-19\"},{\"symbol\":\"NQZ7\",\"asset_class\":\"futures\",\"side\":\"long\",\"quantity\":\"1\",\"average_entry_price\":\"2\",\"unrealized_pl\":null,\"market_value\":null,\"current_price\":\"5\",\"cost_basis\":null,\"lastday_price\":null,\"unrealized_intraday_pl\":null,\"value_currency\":null,\"point_value\":null,\"min_move\":null,\"asset_id\":null,\"ticker_id\":null,\"underlying_symbol\":\"ES\",\"strike_price\":\"13\",\"option_type\":\"call\",\"expiration_date\":\"2027-03-19\"},{\"symbol\":\"YMZ7\",\"asset_class\":\"futures\",\"side\":\"long\",\"quantity\":\"1\",\"average_entry_price\":\"2\",\"current_price\":\"5\",\"underlying_symbol\":\"ES\",\"strike_price\":\"13\",\"option_type\":\"call\",\"expiration_date\":\"2027-03-19\"}]}");
+
+        List<io.traderspost.stream.StreamPosition> positions = await(stream, StreamEvent.Snapshot.class).getPositions();
+        io.traderspost.stream.StreamPosition full = positions.get(0);
+        assertEquals("ESZ7", full.getSymbol());
+        assertEquals("futures", full.getAssetClass());
+        assertEquals("long", full.getSide());
+        assertEquals("1", full.getQuantity());
+        assertEquals("2", full.getAverageEntryPrice());
+        assertEquals("3", full.getUnrealizedPl());
+        assertEquals("4", full.getMarketValue());
+        assertEquals("5", full.getCurrentPrice());
+        assertEquals("6", full.getCostBasis());
+        assertEquals("7", full.getLastdayPrice());
+        assertEquals("8", full.getUnrealizedIntradayPl());
+        assertEquals("CHF", full.getValueCurrency());
+        assertEquals("9", full.getPointValue());
+        assertEquals("10", full.getMinMove());
+        assertEquals("asset-11", full.getAssetId());
+        assertEquals("ticker-12", full.getTickerId());
+        assertEquals("ES", full.getUnderlyingSymbol());
+        assertEquals("13", full.getStrikePrice());
+        assertEquals("call", full.getOptionType());
+        assertEquals("2027-03-19", full.getExpirationDate());
+        io.traderspost.stream.StreamPosition explicit = positions.get(1);
+        assertNull(explicit.getCostBasis());
+        assertNull(explicit.getLastdayPrice());
+        assertNull(explicit.getUnrealizedIntradayPl());
+        assertNull(explicit.getValueCurrency());
+        assertNull(explicit.getPointValue());
+        assertNull(explicit.getMinMove());
+        assertNull(explicit.getAssetId());
+        assertNull(explicit.getTickerId());
+        assertNull(explicit.getUnrealizedPl());
+        assertNull(explicit.getMarketValue());
+        io.traderspost.stream.StreamPosition absent = positions.get(2);
+        assertNull(absent.getCostBasis());
+        assertNull(absent.getLastdayPrice());
+        assertNull(absent.getUnrealizedIntradayPl());
+        assertNull(absent.getValueCurrency());
+        assertNull(absent.getPointValue());
+        assertNull(absent.getMinMove());
+        assertNull(absent.getAssetId());
+        assertNull(absent.getTickerId());
+        assertNull(absent.getUnrealizedPl());
+        assertNull(absent.getMarketValue());
+    }
+
+    @Test
     void aMessageWithoutWhatItsTypeGuaranteesIsUnknownSoTheGettersNeverAnswerNull() throws Exception {
         StreamSession stream = start(builder().subscribe(StreamSubscription.ordersAndPositions()));
         FakeStreamConnector.Conn socket = connector.awaitConnection(0);
@@ -1382,6 +1544,19 @@ class StreamingTest {
             facts.put("bid", quote.getQuote().getBid());
             facts.put("ask", quote.getQuote().getAsk());
             facts.put("broker_slug", quote.getSource().getBrokerSlug());
+        } else if (event instanceof StreamEvent.BarUpdate) {
+            StreamBar bar = ((StreamEvent.BarUpdate) event).getBar();
+            facts.put("symbol", bar.getSymbol());
+            facts.put("timeframe", bar.getTimeframe().getValue());
+            facts.put("session", bar.getSession().getValue());
+            facts.put("time", bar.getTime().toInstant().toString());
+            facts.put("open", bar.getOpen());
+            facts.put("high", bar.getHigh());
+            facts.put("low", bar.getLow());
+            facts.put("close", bar.getClose());
+            facts.put("volume", bar.getVolume());
+            facts.put("closed", bar.isClosed());
+            facts.put("broker_slug", ((StreamEvent.BarUpdate) event).getSource().getBrokerSlug());
         } else if (event instanceof StreamEvent.AccountStatus) {
             facts.put("state", ((StreamEvent.AccountStatus) event).getState().getValue());
             facts.put("channel", ((StreamEvent.AccountStatus) event).getChannel().getValue());

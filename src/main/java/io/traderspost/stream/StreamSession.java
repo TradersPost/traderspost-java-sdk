@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.EnumSet;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <pre>{@code
  * try (StreamSession stream = client.stream().quotes("AAPL").ordersAndPositions().open()) {
  *     for (StreamEvent event : stream) {
- *         // quotes, orders, positions, snapshots, statuses; and Reconnecting and Ended, which the client makes
+ *         // quotes, bars, orders, positions, snapshots, statuses; and Reconnecting and Ended, which the client makes
  *     }
  * }
  * }</pre>
@@ -33,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>What the client does for you, per socket: opens a new session for every connection (a ticket works once), waits for
  * {@code hello}, subscribes (again after every reconnect), pings every 20 seconds and reconnects after 60 seconds of silence, renews
  * the session before it ends without dropping the stream, and reconnects with a back-off (at least the base, 1 s, whatever the server asks)
- * that honours {@code goodbye} and {@code Retry-After}; the market and trading endpoints share the session a reconnect opens.
+ * that honours {@code goodbye} and {@code Retry-After}; the endpoints share the session a reconnect opens.
  *
  * <p>{@code 4410} (idle) reconnects an endpoint that has a subscription; one with none ends with a {@link StreamEvent.Ended}, until
  * {@link #subscribe(StreamSubscription)} opens it again. The iteration ends when every endpoint has ended or the stream is closed, and
@@ -69,7 +70,7 @@ public final class StreamSession implements AutoCloseable, Iterable<StreamEvent>
     /** What the reader is thrown at the end of the queue; taken by the first that reaches it. */
     private final AtomicReference<RuntimeException> failure = new AtomicReference<>();
     private volatile boolean failed;
-    /** Some connection, of either endpoint, has said hello: the client has made its calls, so one that fails now is made again. */
+    /** Some connection, of any endpoint, has said hello: the client has made its calls, so one that fails now is made again. */
     volatile boolean greeted;
     private final AtomicLong dropped = new AtomicLong();
     private Flow.Publisher<StreamEvent> publisher;
@@ -145,7 +146,7 @@ public final class StreamSession implements AutoCloseable, Iterable<StreamEvent>
     /**
      * Stops a subscription of this stream: it is no longer restored after a reconnect, and the server is told to stop sending what it
      * covers (the {@code unsubscribe} command). Pass the same object you gave to {@link #subscribe(StreamSubscription)} or to the
-     * builder's {@code subscribe}; {@link #getSubscriptions()} lists the ones the stream holds, those of {@code quotes(...)} and
+     * builder's {@code subscribe}; {@link #getSubscriptions()} lists the ones the stream holds, those of {@code quotes(...)}, {@code bars(...)} and
      * {@code ordersAndPositions()} included. It may be called from any thread. When the subscription was sent but the server has not
      * answered yet, it is stopped when the answer comes. Frames already on their way may still arrive after this returns, and when
      * the last subscription of an endpoint is gone the server may close that socket as idle ({@code 4410}, an {@code Ended} event).
@@ -319,7 +320,7 @@ public final class StreamSession implements AutoCloseable, Iterable<StreamEvent>
     }
 
     /**
-     * How many quotes were dropped under {@link Overflow#DROP_OLDEST}.
+     * How many quotes and replaced states of a forming bar were dropped under {@link Overflow#DROP_OLDEST}.
      *
      * @return the count
      */
@@ -422,7 +423,7 @@ public final class StreamSession implements AutoCloseable, Iterable<StreamEvent>
     void deliver(StreamEvent event, Runnable whileWaiting) {
         try {
             while (queue.size() >= config.queueCapacity && !isClosing()) {
-                if (config.overflow == Overflow.DROP_OLDEST && dropOldestQuote()) {
+                if (config.overflow == Overflow.DROP_OLDEST && dropOldest(event)) {
                     continue;
                 }
                 whileWaiting.run();
@@ -438,16 +439,32 @@ public final class StreamSession implements AutoCloseable, Iterable<StreamEvent>
         }
     }
 
-    /** Only a quote may be lost: the next one of its symbol replaces it. False when none is waiting. */
-    private boolean dropOldestQuote() {
-        for (java.util.Iterator<StreamEvent> waiting = queue.iterator(); waiting.hasNext();) {
-            if (waiting.next() instanceof StreamEvent.QuoteUpdate) {
-                waiting.remove();
-                dropped.incrementAndGet();
-                return true;
+    /**
+     * Only a quote may be lost, for the next one of its symbol replaces it, and a forming bar with a newer state of the same bar behind it
+     * (the arriving event included). False when neither is waiting.
+     */
+    private boolean dropOldest(StreamEvent arriving) {
+        Set<List<Object>> newer = new HashSet<>();
+        if (arriving instanceof StreamEvent.BarUpdate) {
+            newer.add(((StreamEvent.BarUpdate) arriving).identity());
+        }
+        StreamEvent oldest = null;
+        for (Iterator<StreamEvent> waiting = queue.descendingIterator(); waiting.hasNext();) {
+            StreamEvent event = waiting.next();
+            if (event instanceof StreamEvent.QuoteUpdate) {
+                oldest = event;
+            } else if (event instanceof StreamEvent.BarUpdate) {
+                StreamEvent.BarUpdate bar = (StreamEvent.BarUpdate) event;
+                if (!newer.add(bar.identity()) && !bar.getBar().isClosed()) {
+                    oldest = event;
+                }
             }
         }
-        return false;
+        if (oldest == null || !queue.removeFirstOccurrence(oldest)) {
+            return false;
+        }
+        dropped.incrementAndGet();
+        return true;
     }
 
     void start() {

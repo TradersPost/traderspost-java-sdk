@@ -10,8 +10,9 @@ public enum Overflow {
      */
     BLOCK,
     /**
-     * Keep reading and drop the oldest quote that is waiting; {@link StreamSession#getDroppedEvents()} counts what was dropped.
-     * Nothing else is ever dropped: with no quote waiting the socket is not read until there is room, as with {@link #BLOCK}.
+     * Keep reading and drop the oldest quote that is waiting, or the oldest forming bar behind which a newer state of the same bar waits;
+     * {@link StreamSession#getDroppedEvents()} counts what was dropped. Nothing else is ever dropped: with neither waiting the
+     * socket is not read until there is room, as with {@link #BLOCK}.
      */
     DROP_OLDEST
 }

@@ -18,6 +18,9 @@ public final class StreamMessageType {
     /** The latest quote of a symbol. */
     public static final StreamMessageType QUOTE = new StreamMessageType("quote");
 
+    /** A candlestick bar, forming or closed. */
+    public static final StreamMessageType BAR = new StreamMessageType("bar");
+
     /** An order, complete, after a change. */
     public static final StreamMessageType ORDER = new StreamMessageType("order");
 
@@ -63,7 +66,7 @@ public final class StreamMessageType {
     /** Made by the client: the endpoint will not be reconnected. */
     public static final StreamMessageType ENDED = new StreamMessageType("ended");
 
-    private static final List<StreamMessageType> KNOWN = Collections.unmodifiableList(Arrays.asList(HELLO, QUOTE, ORDER, POSITION, SNAPSHOT, ACCOUNT_STATUS, SOURCE_STATUS, SUBSCRIBED, UNSUBSCRIBED, MODIFIED, REAUTHORIZED, PONG, ERROR, GOODBYE, ACCESS_CHANGED, RECONNECTING, ENDED));
+    private static final List<StreamMessageType> KNOWN = Collections.unmodifiableList(Arrays.asList(HELLO, QUOTE, BAR, ORDER, POSITION, SNAPSHOT, ACCOUNT_STATUS, SOURCE_STATUS, SUBSCRIBED, UNSUBSCRIBED, MODIFIED, REAUTHORIZED, PONG, ERROR, GOODBYE, ACCESS_CHANGED, RECONNECTING, ENDED));
 
     private final String value;
 

@@ -14,9 +14,18 @@ public final class StreamPosition {
     private final String strikePrice;
     private final String optionType;
     private final String expirationDate;
+    private final String costBasis;
+    private final String lastdayPrice;
+    private final String unrealizedIntradayPl;
+    private final String valueCurrency;
+    private final String pointValue;
+    private final String minMove;
+    private final String assetId;
+    private final String tickerId;
 
     StreamPosition(String symbol, String assetClass, String side, String quantity, String averageEntryPrice, String unrealizedPl, String marketValue,
-            String currentPrice, String underlyingSymbol, String strikePrice, String optionType, String expirationDate) {
+            String currentPrice, String underlyingSymbol, String strikePrice, String optionType, String expirationDate,
+            String costBasis, String lastdayPrice, String unrealizedIntradayPl, String valueCurrency, String pointValue, String minMove, String assetId, String tickerId) {
         this.symbol = symbol;
         this.assetClass = assetClass;
         this.side = side;
@@ -29,6 +38,14 @@ public final class StreamPosition {
         this.strikePrice = strikePrice;
         this.optionType = optionType;
         this.expirationDate = expirationDate;
+        this.costBasis = costBasis;
+        this.lastdayPrice = lastdayPrice;
+        this.unrealizedIntradayPl = unrealizedIntradayPl;
+        this.valueCurrency = valueCurrency;
+        this.pointValue = pointValue;
+        this.minMove = minMove;
+        this.assetId = assetId;
+        this.tickerId = tickerId;
     }
 
     /**
@@ -137,6 +154,78 @@ public final class StreamPosition {
      */
     public String getExpirationDate() {
         return expirationDate;
+    }
+
+    /**
+     * What the position cost, null when not known.
+     *
+     * @return a decimal string
+     */
+    public String getCostBasis() {
+        return costBasis;
+    }
+
+    /**
+     * The price of one unit at the previous close, null when not known.
+     *
+     * @return a decimal string
+     */
+    public String getLastdayPrice() {
+        return lastdayPrice;
+    }
+
+    /**
+     * The profit or loss today, null when not known.
+     *
+     * @return a decimal string
+     */
+    public String getUnrealizedIntradayPl() {
+        return unrealizedIntradayPl;
+    }
+
+    /**
+     * The currency the value, cost and profit or loss are in, null when not known.
+     *
+     * @return a currency code
+     */
+    public String getValueCurrency() {
+        return valueCurrency;
+    }
+
+    /**
+     * The value of a price move of 1 for one unit, null when not known.
+     *
+     * @return a decimal string
+     */
+    public String getPointValue() {
+        return pointValue;
+    }
+
+    /**
+     * The smallest price increment of the symbol, null when not known.
+     *
+     * @return a decimal string
+     */
+    public String getMinMove() {
+        return minMove;
+    }
+
+    /**
+     * The broker's id of the instrument, null when not known.
+     *
+     * @return the id
+     */
+    public String getAssetId() {
+        return assetId;
+    }
+
+    /**
+     * The id of the ticker of the symbol, null when not known.
+     *
+     * @return the id
+     */
+    public String getTickerId() {
+        return tickerId;
     }
 
     @Override

@@ -22,7 +22,9 @@ public enum Scope {
     /** {@code stream:market}. */
     STREAM_MARKET("stream:market"),
     /** {@code stream:trading}. */
-    STREAM_TRADING("stream:trading");
+    STREAM_TRADING("stream:trading"),
+    /** {@code stream:events}: app events such as signals and trades, which an app asks for on purpose. */
+    STREAM_EVENTS("stream:events");
 
     private static final List<Scope> DEFAULTS = Collections.unmodifiableList(
         Arrays.asList(READ_ACCOUNT, READ_TRADING, WRITE_CONFIG, WRITE_TRADING_PAPER, STREAM_MARKET, STREAM_TRADING));

@@ -44,8 +44,8 @@ import java.util.regex.Pattern;
 
 /**
  * The sign-in of an app that acts for other people (OAuth 2.1, the authorization code flow with PKCE): it builds the authorization
- * request, reads the redirect, trades the code for tokens and renews them. It needs no token and no {@link TradersPostClient}: pass
- * the access token it returns to {@link TradersPostClient#builder()}. It is safe for concurrent use.
+ * request, reads the redirect, trades the code for tokens, renews them and revokes them. It needs no token and no
+ * {@link TradersPostClient}: pass the access token it returns to {@link TradersPostClient#builder()}. It is safe for concurrent use.
  *
  * <pre>{@code
  * OAuth oauth = OAuth.builder().clientId(clientId).build();
@@ -107,6 +107,7 @@ public final class OAuth {
     private final String authorizationEndpoint;
     private final String tokenEndpoint;
     private final String registrationEndpoint;
+    private final String revocationEndpoint;
 
     private OAuth(Builder builder) {
         // Not trimmed: a space or a newline around the address is a mistake to report, not to hide. Only an address that was not set (null) is the default; an empty one is refused.
@@ -138,6 +139,7 @@ public final class OAuth {
         this.authorizationEndpoint = explicitSecureAddress(builder.authorizationEndpoint, "The sign-in page");
         this.tokenEndpoint = explicitSecureAddress(builder.tokenEndpoint, "The token endpoint");
         this.registrationEndpoint = explicitSecureAddress(builder.registrationEndpoint, "The registration endpoint");
+        this.revocationEndpoint = explicitSecureAddress(builder.revocationEndpoint, "The revocation endpoint");
     }
 
     /**
@@ -252,12 +254,13 @@ public final class OAuth {
         private String authorizationEndpoint;
         private String tokenEndpoint;
         private String registrationEndpoint;
+        private String revocationEndpoint;
 
         private Builder() {
         }
 
         /**
-         * The API address; default {@code https://api.traderspost.io}. The token and registration endpoints are found under it unless named.
+         * The API address; default {@code https://api.traderspost.io}. The token, registration and revocation endpoints are found under it unless named.
          *
          * @param baseUrl the address: https, or http for the machine you are on (localhost, 127.0.0.1, [::1]); no user information
          * @return this builder
@@ -358,6 +361,17 @@ public final class OAuth {
         }
 
         /**
+         * The revocation endpoint, when it is not {@code /oauth/revoke} under the base URL.
+         *
+         * @param revocationEndpoint the address
+         * @return this builder
+         */
+        public Builder revocationEndpoint(String revocationEndpoint) {
+            this.revocationEndpoint = revocationEndpoint;
+            return this;
+        }
+
+        /**
          * Takes the endpoints the server announced (see {@link OAuth#discover()}). An endpoint the server left out or left blank does
          * not replace one you set: your own value stays.
          *
@@ -376,6 +390,9 @@ public final class OAuth {
             }
             if (!blank(metadata.getRegistrationEndpoint())) {
                 this.registrationEndpoint = optionalSecureAddress(metadata.getRegistrationEndpoint(), "The registration endpoint of the server");
+            }
+            if (!blank(metadata.getRevocationEndpoint())) {
+                this.revocationEndpoint = optionalSecureAddress(metadata.getRevocationEndpoint(), "The revocation endpoint of the server");
             }
             return this;
         }
@@ -485,7 +502,7 @@ public final class OAuth {
         }
         String endpoint = registrationEndpoint != null && !registrationEndpoint.isEmpty() ? registrationEndpoint : baseUrl + "/oauth/register";
         Map<String, String> headers = Collections.singletonMap("Content-Type", "application/json");
-        RegisteredClient registered = new RegisteredClient(object(send("POST", endpoint, headers, body)));
+        RegisteredClient registered = new RegisteredClient(object(send("POST", endpoint, headers, body, true)));
         if (registered.getClientId() == null || registered.getClientId().isEmpty()) {
             throw new TradersPostOAuthException(TradersPostOAuthException.BAD_RESPONSE, "the registration answer has no client_id");
         }
@@ -809,7 +826,29 @@ public final class OAuth {
         return refresh(refreshToken, null, null);
     }
 
-    private TokenSet token(Map<String, String> form, String previousRefresh) {
+    /**
+     * Ends a token, as an app does when the person signs out. Give it the refresh token: that ends the whole grant, its access tokens
+     * and open streams too. An access token ends alone, and the refresh token keeps working.
+     *
+     * <p>A token that has expired, was already revoked or is not known is no error, so after an error that left no answer it is safe to
+     * call again.</p>
+     *
+     * @param token the refresh token, or an access token
+     * @throws TradersPostInvalidArgumentException when there is no token; nothing is sent
+     * @throws TradersPostOAuthException when the server refuses
+     */
+    public void revoke(String token) {
+        if (token == null || token.isEmpty()) {
+            throw new TradersPostInvalidArgumentException("A revoke needs the token.");
+        }
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("token", token);
+        String endpoint = revocationEndpoint != null && !revocationEndpoint.isEmpty() ? revocationEndpoint : baseUrl + "/oauth/revoke";
+        sendAsClient(endpoint, form, false);
+    }
+
+    /** Sends a form that proves the client: to the token and to the revocation endpoint. */
+    private Answer sendAsClient(String endpoint, Map<String, String> form, boolean readsSuccess) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Content-Type", "application/x-www-form-urlencoded");
         switch (clientAuth) {
@@ -826,8 +865,12 @@ public final class OAuth {
                 form.put("client_id", clientId == null ? "" : clientId);
                 break;
         }
+        return send("POST", endpoint, headers, form(form), readsSuccess);
+    }
+
+    private TokenSet token(Map<String, String> form, String previousRefresh) {
         String endpoint = tokenEndpoint != null && !tokenEndpoint.isEmpty() ? tokenEndpoint : baseUrl + "/oauth/token";
-        Answer answer = send("POST", endpoint, headers, form(form));
+        Answer answer = sendAsClient(endpoint, form, true);
         JsonNode json = object(answer);
         String accessToken = OAuthMetadata.text(json, "access_token");
         if (accessToken == null || accessToken.isEmpty()) {
@@ -929,7 +972,7 @@ public final class OAuth {
     }
 
     private Answer get(String target) {
-        return send("GET", target, Collections.<String, String>emptyMap(), null);
+        return send("GET", target, Collections.<String, String>emptyMap(), null, true);
     }
 
     private JsonNode object(Answer answer) {
@@ -944,8 +987,11 @@ public final class OAuth {
         throw new TradersPostOAuthException(TradersPostOAuthException.BAD_RESPONSE, "the answer is not a JSON object", answer.status, null, null, null);
     }
 
-    /** Sends the request without a bearer token, follows no redirect, and reads an answer of 2xx as text and any other as a {@link TradersPostOAuthException}. */
-    private Answer send(String method, String target, Map<String, String> headers, String body) {
+    /**
+     * Sends the request without a bearer token, follows no redirect, and reads an answer of 2xx as text and any other as a
+     * {@link TradersPostOAuthException}. Without {@code readsSuccess} the status is the whole answer: the body of a 2xx is not read.
+     */
+    private Answer send(String method, String target, Map<String, String> headers, String body, boolean readsSuccess) {
         URI uri = secureUri(target);
         if (uri == null) {
             // The address is not printed: it can carry a password.
@@ -973,6 +1019,14 @@ public final class OAuth {
         }
 
         int status = response.statusCode();
+        if (!readsSuccess && status < 300) {
+            try {
+                response.body().close();
+            } catch (IOException ignored) {
+                // The status has said it all.
+            }
+            return new Answer(status, "");
+        }
         byte[] raw = read(response.body(), host, deadline, status);
         String text = new String(raw, StandardCharsets.UTF_8);
         if (status >= 300) {
