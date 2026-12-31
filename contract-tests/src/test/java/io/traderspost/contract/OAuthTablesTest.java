@@ -302,7 +302,7 @@ class OAuthTablesTest {
             {"registeredClientFields.clientName", "getClientName"}, {"registeredClientFields.redirectUris", "getRedirectUris"},
             {"registeredClientFields.grantTypes", "getGrantTypes"}, {"registeredClientFields.responseTypes", "getResponseTypes"},
             {"registeredClientFields.tokenEndpointAuthMethod", "getTokenEndpointAuthMethod"},
-            {"scopes.read:account", "READ_ACCOUNT"}, {"scopes.read:trading", "READ_TRADING"}, {"scopes.write:config", "WRITE_CONFIG"},
+            {"scopes.read:account", "READ_ACCOUNT"}, {"scopes.read:trading", "READ_TRADING"}, {"scopes.read:analytics", "READ_ANALYTICS"}, {"scopes.write:config", "WRITE_CONFIG"},
             {"scopes.write:trading:paper", "WRITE_TRADING_PAPER"}, {"scopes.write:trading:live", "WRITE_TRADING_LIVE"}, {"scopes.stream:market", "STREAM_MARKET"},
             {"scopes.stream:trading", "STREAM_TRADING"}, {"scopes.stream:events", "STREAM_EVENTS"}, {"scopes.defaults", "defaults"},
         };
@@ -458,7 +458,7 @@ class OAuthTablesTest {
         error.getStatus();
         error.getRetryAfter();
         error.getChallenge();
-        Scope[] all = {Scope.READ_ACCOUNT, Scope.READ_TRADING, Scope.WRITE_CONFIG, Scope.WRITE_TRADING_PAPER, Scope.WRITE_TRADING_LIVE, Scope.STREAM_MARKET, Scope.STREAM_TRADING, Scope.STREAM_EVENTS};
+        Scope[] all = {Scope.READ_ACCOUNT, Scope.READ_TRADING, Scope.READ_ANALYTICS, Scope.WRITE_CONFIG, Scope.WRITE_TRADING_PAPER, Scope.WRITE_TRADING_LIVE, Scope.STREAM_MARKET, Scope.STREAM_TRADING, Scope.STREAM_EVENTS};
         String[] codes = {TradersPostOAuthException.STATE_MISMATCH, TradersPostOAuthException.ISSUER_MISMATCH, TradersPostOAuthException.MISSING_CODE, TradersPostOAuthException.BAD_RESPONSE};
     }
 }

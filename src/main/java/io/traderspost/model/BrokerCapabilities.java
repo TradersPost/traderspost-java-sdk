@@ -1006,7 +1006,7 @@ public class BrokerCapabilities {
   }
 
   /**
-   * Whether the broker reports the cash of an account. When this and &#x60;supports_account_buying_power&#x60; are both false, &#x60;GET /v1/connection-accounts/{id}/broker-account&#x60; is refused with &#x60;broker_account_not_reported&#x60;; when only this is false, its &#x60;cash&#x60; is null.
+   * Whether the broker reports the cash of an account. When false, &#x60;cash&#x60; of &#x60;GET /v1/connection-accounts/{id}/broker-account&#x60; is null.
    * @return supportsAccountCashBalance
    */
   @javax.annotation.Nonnull
@@ -1174,7 +1174,7 @@ public class BrokerCapabilities {
   }
 
   /**
-   * Whether the broker streams quotes. It is a setting of the broker, the same for every asset class. False for TradersPost Paper, which has no quotes of its own: its accounts stream those of a market data source. The &#x60;channels&#x60; of a streaming session say what one account streams.
+   * Whether the broker streams quotes. It is a setting of the broker, the same for every asset class. When false, its accounts still stream quotes: those of a market data source for TradersPost Paper, and TradersPost&#39;s own market data for any other broker. The &#x60;channels&#x60; of a streaming session say what one account streams.
    * @return supportsLiveQuotes
    */
   @javax.annotation.Nonnull
@@ -2374,7 +2374,7 @@ public class BrokerCapabilities {
   }
 
   /**
-   * The asset classes the broker streams candlesticks of, in the modes it streams real-time quotes in. Empty for TradersPost Paper, whose accounts stream those of a market data source. The &#x60;channels&#x60; of a streaming session say whether one account streams &#x60;bars&#x60;.
+   * The asset classes the broker streams candlesticks of, in the modes it streams real-time quotes in. Empty for TradersPost Paper, whose accounts stream those of a market data source, and for a broker that streams no quotes, whose accounts stream those of TradersPost&#39;s own market data. The &#x60;channels&#x60; of a streaming session say whether one account streams &#x60;bars&#x60;.
    * @return liveBarAssetClasses
    */
   @javax.annotation.Nonnull

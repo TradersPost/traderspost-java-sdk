@@ -8,7 +8,7 @@ read and change your account, strategies, subscriptions, orders and positions fr
 | Package | Maven artifact `io.traderspost:traderspost-sdk` (packages `io.traderspost` for the client and its errors, `io.traderspost.model` for the data, `io.traderspost.stream` for streaming) |
 | Requires | Java 11 or newer (the client uses `java.net.http`); built and tested on JDK 11 and 21 |
 | API | `https://api.traderspost.io`, version 1 (`/v1`) |
-| Status | **Preview.** Version 0.6.0 is published to Maven Central. |
+| Status | **Preview.** Version 0.7.0 is published to Maven Central. |
 
 ## Install
 
@@ -18,14 +18,14 @@ Requires JDK 11 or newer. With Maven:
 <dependency>
   <groupId>io.traderspost</groupId>
   <artifactId>traderspost-sdk</artifactId>
-  <version>0.6.0</version>
+  <version>0.7.0</version>
 </dependency>
 ```
 
 With Gradle:
 
 ```kotlin
-implementation("io.traderspost:traderspost-sdk:0.6.0")
+implementation("io.traderspost:traderspost-sdk:0.7.0")
 ```
 
 ## Authentication
@@ -315,7 +315,7 @@ public class Main {
 
 ## The client
 
-`TradersPostClient` is the entry point. It has one accessor per group of the API (`account()`, `brokers()`, `connectionAccounts()`, `connections()`, `options()`, `orders()`, `positions()`, `quotes()`, `signals()`, `strategies()`, `streaming()`, `subscriptions()`, `tickers()` and `trades()`) with one method per operation, named for what it does: the name the `tp` command line gives the operation.
+`TradersPostClient` is the entry point. It has one accessor per group of the API (`account()`, `brokers()`, `connectionAccounts()`, `connections()`, `market()`, `options()`, `orders()`, `positions()`, `quotes()`, `signals()`, `stocks()`, `strategies()`, `streaming()`, `subscriptions()`, `tickers()` and `trades()`) with one method per operation, named for what it does: the name the `tp` command line gives the operation.
 
 Required parameters are arguments; the optional ones (filters, `limit`, your own `Idempotency-Key`) are set by name on the request the
 method returns, which `execute()` sends. A call answers the model of the result and throws nothing you have to declare:
@@ -706,6 +706,16 @@ connects each socket with its ticket, subscribes, and opens only the sockets you
 orders and positions the trading endpoint, app events the events endpoint. A plan allows a few connections for each endpoint (the `limits` of the session say how many), and
 a newer connection beyond that closes the oldest with `4409`.
 
+### Events
+
+Whatever the server tells you about something is an **event**, and every event has the same fields: `type`, `ts`, `subscriptions` (which of
+yours it is for), `context` (whose it is: a connection account, a market data `source` or your TradersPost `account_id`), `channel`, `event`
+(what happened), `occurred_at` (when, as its source says) and `data`. A field that does not apply is null. `data` holds named objects:
+an order event has `order` and `fill`, a position event `position`, and so on.
+
+The server may add new types of event, new values and new fields at any time. The SDK hands you an event of a type it does not know with all of
+these fields readable, and never fails on a value or a field it does not know: ignore what you have no use for.
+
 The client streams over `java.net.http.WebSocket`: no extra dependency, Java 11 or newer. Say what you want, open the stream, and read the events in a loop:
 
 ```java
@@ -785,19 +795,24 @@ Also `next()` and `poll(Duration)` (blocking), and `publisher()` for a `java.uti
 same queue, so use one. Open one stream per process. The threads are daemon threads, named `traderspost-stream-*`.
 
 **Events.** Every message of the API is a typed event with its decimals as strings (`QuoteUpdate`, `BarUpdate`, `OrderUpdate`, `PositionUpdate`,
-`Snapshot`, `AccountStatus`, `SourceStatus`, `Hello`, `Goodbye`, `ErrorMessage`, `AccessChanged`, `Acknowledgement` for `subscribed`,
+`Snapshot`, `Status`, `AppEvent`, `Hello`, `Goodbye`, `ErrorMessage`, `AccessChanged`, `Acknowledgement` for `subscribed`,
 `unsubscribed`, `modified`, `reauthorized` and `pong`). A message of a type this SDK does not know arrives as `StreamEvent.Unknown` with its
-raw JSON (`getRaw()`), and unknown fields are ignored: a stream never fails on something new. `getType()`, `StreamState` and the channels are
+raw JSON (`getRaw()`), and unknown fields are ignored: a stream never fails on something new. An event of a new type can still be read by its envelope: `getSubscriptions()`, `getContext()`,
+`getChannel()`, `getEvent()`, `getOccurredAt()` and `getData()` (a `Map`) of the `Unknown`, each null when the message does not have it. `getType()`, `StreamState` and the channels are
 tolerant enum classes, like every enum of the SDK. The client adds two events of its own: `Reconnecting` (the attempt, counting from 1: attempt 1 is the first reconnect; the delay, the close code, why)
 and `Ended`.
 
 **What an event guarantees.** A message that lacks a field the protocol guarantees for its type arrives as `Unknown` (with its raw JSON) instead of a
-half-filled typed event, so these are never null and need no check: `QuoteUpdate` (`getQuote()`, `getSource()`), `BarUpdate` (`getBar()`, `getSource()`), `OrderUpdate` (`getOrder()`, `getEvent()`, `getSeq()`,
-`getSource()` with its connection account), `PositionUpdate` (`getPosition()` with symbol, side, quantity and `isClosed()`), `Snapshot` (stream, sequence, time,
-reason, chunk numbers, and both lists, one of them empty), `AccountStatus` and `SourceStatus` (source, channel, state), `ErrorMessage` (code, message), `Goodbye`
-(reason) and `Hello` (session id, expiry). Null by design: `OrderUpdate.getFill()` (only a change that filled something has one),
-`getId()` of an `ErrorMessage` and an `Acknowledgement`, `getReason()` of a status, `Goodbye.getReconnectAfterMs()`, `getTs()`, and the optional fields of the
+half-filled typed event, so these are never null and need no check: `getSubscriptions()`, `getContext()` and `getChannel()` of every event with an envelope (`StreamEvent.DataMessage`; only an
+`AccessChanged`, which is about the whole connection, has no subscriptions and a null context and channel),
+`QuoteUpdate` (`getQuote()`), `BarUpdate` (`getBar()`), `OrderUpdate` (`getOrder()`, `getEvent()`, `getSeq()`), `PositionUpdate` (`getPosition()` with symbol, side, quantity and `isClosed()`), `Snapshot` (sequence, time,
+reason, chunk numbers, and both lists, one of them empty), `Status` (`getState()`), `AccessChanged` (`getAdded()`, `getRemoved()`), `ErrorMessage` (code, message), `Goodbye`
+(reason) and `Hello` (session id, expiry). Null by design: `OrderUpdate.getFill()` (only a change that filled something has one), `getOccurredAt()` (when the source gives no time), `getEvent()` of anything but an order and an app event,
+`getId()` of an `ErrorMessage` and an `Acknowledgement`, `getReason()` of a `Status` (while it is open and when none is known), `Goodbye.getReconnectAfterMs()`, `getTs()`, and the optional fields of the
 models (`Order`, `Quote`, `Bar`: `mark`, `limitPrice`, `volume`...), exactly as in REST. `getRaw()` is the JSON of any event.
+
+`getContext()` is a `StreamContext` and says whose the message is, also for a `Status`: a connection account (`getConnectionAccountId()`, `getMode()`, `getBrokerSlug()`, `getPlatformBrokerSlug()`),
+a market data feed (`getSource()`) or your TradersPost account (`getAccountId()`). The getters of the other kinds answer null.
 
 ### Subscriptions
 
@@ -836,8 +851,7 @@ try (StreamSession stream = client.stream().subscribe(apple).ordersAndPositions(
 
 The events endpoint tells you what happens on your account: `signals` as they are received and `trades` as they are done.
 Name the `analytics` channel to hear when your saved Analytics results change. The token needs `stream:events`, which is not among the scopes an OAuth sign-in asks for by default: ask for it. An event names what happened (`type`,
-`event`) and carries the ids to read it with in `data`. New kinds of event and new `event` values are added over time, so pass through or
-ignore what you do not know.
+`event`), and `data` carries the ids to read it with, under the event's `type` (`data.trade`).
 
 There is no `seq`, snapshot or replay. An event that happens while you are not connected is not sent later: after every connect and
 reconnect, read what you need from the REST API. Now and then an event arrives twice: drop a repeat by its `event_id`.
@@ -856,10 +870,16 @@ carries orders and positions) is never retried: the stream ends at once, without
 trading endpoint. A token with only `stream:trading` and no account that streams orders or positions has no session at all: the API
 answers `422` `no_streamable_accounts`.
 
+### Accounts whose broker streams no quotes
+
+An account whose broker streams no quotes (Tradovate, for example) has the channels `quotes` and `bars` too. They carry TradersPost's own
+market data, tagged with the account's id, and the `source` inside each quote is `traderspost`. There are no bars of futures
+yet. Read the history of its bars from the market data source `traderspost`, not from the account.
+
 ### Live bars
 
 A chart needs the bars there are and the ones that come. Read the first with a `list` of the bars resource, stream the second, and take both
-from the same account or source: the bars of two sources differ.
+from the same account or source: the bars of two sources differ. An account whose broker streams no quotes is the exception above.
 
 ```java
 Map<Instant, Bar> chart = new TreeMap<>();
@@ -888,8 +908,8 @@ try (StreamSession stream = client.stream()
 - `volume` is null where the source counts none (forex), and can be while a bar is forming.
 - To leave no hole, subscribe first and hold what arrives, then read the history, then merge by `time` and let the live bar win. Do the same
   after a reconnect, from your last closed bar: missed bars are not sent again.
-- The connection to the broker or the feed can drop while yours stays up. Then no reconnect tells you: an `account.status` (or
-  `source.status`) for the channel `bars` says `reconnecting`, and later `open`. Read the history again when it is `open` again.
+- The connection to the broker or the feed can drop while yours stays up. Then no reconnect tells you: a `status`
+  event for the channel `bars` says `reconnecting`, and later `open`. Read the history again when it is `open` again.
 
 TradersPost Paper fills every order at once, whatever its limit price, so `orders().modify` and `orders().cancel` have nothing to act on and there is no orders or positions stream for it.
 
@@ -900,13 +920,13 @@ try (StreamSession stream = client.stream()
     for (StreamEvent event : stream) {
         if (event instanceof StreamEvent.QuoteUpdate) {
             var update = (StreamEvent.QuoteUpdate) event;
-            System.out.println(update.getSource().getConnectionAccountId() + " " + update.getQuote().getLast());
+            System.out.println(update.getContext().getConnectionAccountId() + " " + update.getQuote().getLast());
         }
     }
 }
 ```
 
-`StreamSubscription.quotes("AAPL")` takes the quotes of all your accounts, or name the Paper account with `.accounts(id)`. TradersPost's own feeds (`massive`, `traderspost`, listed as `sources` in the market socket's `hello`) are named with `StreamSubscription.quotes("AAPL").sources("massive")`, with no account at all: those quotes arrive with `getSource().getSource()` set to the feed id and no account.
+`StreamSubscription.quotes("AAPL")` takes the quotes of all your accounts, or name the Paper account with `.accounts(id)`. TradersPost's own feeds (`massive`, `traderspost`, listed as `sources` in the market socket's `hello`) are named with `StreamSubscription.quotes("AAPL").sources("massive")`, with no account at all: those quotes arrive with `getContext().getSource()` set to the feed id and no account.
 
 `ordersAndPositions()` on a session with no trading endpoint ends the whole stream: an `Ended` event that says so, then a `TradersPostStreamException`. When only `subscribe` on the open stream asked for that endpoint (nothing given to the builder did) and something else is subscribed, it ends alone: the same `Ended` event, its subscriptions are dropped, and the rest of the stream goes on. Open a stream with quotes or bars only for a Paper account. The `422 no_streamable_accounts` refusal (a `TradersPostValidationException`) happens only for a token with `stream:trading` alone when no account carries orders and positions. Poll with `GET` for a Paper account's orders and positions.
 
@@ -1000,12 +1020,17 @@ try (StreamSession stream = client.stream().appEvents().open()) {
         } else if (event instanceof StreamEvent.AppEvent) {
             var app = (StreamEvent.AppEvent) event;
             if (seen.add(app.getEventId())) {
-                System.out.println(app.getStream() + " " + app.getEvent() + " " + app.getData().get("id"));
+                String id = app.getSignal() != null ? app.getSignal().getId() : app.getTrade() != null ? app.getTrade().getId() : null;
+                System.out.println(app.getChannel() + " " + app.getEvent() + " " + id);
             }
         }
     }
 }
 ```
+
+`getSignal()`, `getTrade()` and `getAnalytics()` answer the object the type names, the others null. `getData()` is the whole data as a `Map`, for a type this version does not know.
+
+A `Status` whose `getContext()` has a `getAccountId()` is the state of the app events themselves: those that happen while it is not `open` are not sent later.
 
 ### Another gateway, and tests
 

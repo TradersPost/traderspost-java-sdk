@@ -30,11 +30,8 @@ public final class StreamMessageType {
     /** The full state of the orders or the positions of one account. */
     public static final StreamMessageType SNAPSHOT = new StreamMessageType("snapshot");
 
-    /** The health of one broker account upstream. */
-    public static final StreamMessageType ACCOUNT_STATUS = new StreamMessageType("account.status");
-
-    /** The health of one market data feed. */
-    public static final StreamMessageType SOURCE_STATUS = new StreamMessageType("source.status");
+    /** The health of the upstream of a channel. */
+    public static final StreamMessageType STATUS = new StreamMessageType("status");
 
     /** The answer to a subscribe. */
     public static final StreamMessageType SUBSCRIBED = new StreamMessageType("subscribed");
@@ -66,7 +63,7 @@ public final class StreamMessageType {
     /** Made by the client: the endpoint will not be reconnected. */
     public static final StreamMessageType ENDED = new StreamMessageType("ended");
 
-    private static final List<StreamMessageType> KNOWN = Collections.unmodifiableList(Arrays.asList(HELLO, QUOTE, BAR, ORDER, POSITION, SNAPSHOT, ACCOUNT_STATUS, SOURCE_STATUS, SUBSCRIBED, UNSUBSCRIBED, MODIFIED, REAUTHORIZED, PONG, ERROR, GOODBYE, ACCESS_CHANGED, RECONNECTING, ENDED));
+    private static final List<StreamMessageType> KNOWN = Collections.unmodifiableList(Arrays.asList(HELLO, QUOTE, BAR, ORDER, POSITION, SNAPSHOT, STATUS, SUBSCRIBED, UNSUBSCRIBED, MODIFIED, REAUTHORIZED, PONG, ERROR, GOODBYE, ACCESS_CHANGED, RECONNECTING, ENDED));
 
     private final String value;
 

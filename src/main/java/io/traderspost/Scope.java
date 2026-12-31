@@ -13,6 +13,8 @@ public enum Scope {
     READ_ACCOUNT("read:account"),
     /** {@code read:trading}. */
     READ_TRADING("read:trading"),
+    /** {@code read:analytics}: the results of the Analytics page, which an app asks for on purpose. */
+    READ_ANALYTICS("read:analytics"),
     /** {@code write:config}. */
     WRITE_CONFIG("write:config"),
     /** {@code write:trading:paper}. */
@@ -45,8 +47,9 @@ public enum Scope {
     }
 
     /**
-     * The scopes to ask for when the app has no reason to ask for more: everything except trading with real money, which an app asks
-     * for on purpose with {@link #WRITE_TRADING_LIVE}.
+     * The scopes to ask for when the app has no reason to ask for more: everything except trading with real money, trading
+     * analytics and app events, which an app asks for on purpose with {@link #WRITE_TRADING_LIVE}, {@link #READ_ANALYTICS} and
+     * {@link #STREAM_EVENTS}.
      *
      * @return the six scopes, in a list that cannot be changed
      */

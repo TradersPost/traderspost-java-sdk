@@ -559,7 +559,7 @@ public final class OAuth {
      * unless the helpers name another ({@link Builder#withMetadata(OAuthMetadata)}).
      *
      * @param redirectUri where the person comes back to: one the app registered, exactly
-     * @param scopes the permissions to ask for; null or empty leaves {@code scope} out, so the server asks for the read scopes only ({@code read:account}, {@code read:trading}); {@link Scope#defaults()} is the usual choice
+     * @param scopes the permissions to ask for; null or empty leaves {@code scope} out, so the server asks for the read scopes only ({@code read:account}, {@code read:trading}, {@code read:analytics}); {@link Scope#defaults()} is the usual choice
      * @param state ties the answer to this request; null or empty makes a random one (the better choice)
      * @param resource the API address (RFC 8707); the server accepts only {@code https://api.traderspost.io}, with or without the trailing slash, so leave it out (null) unless a server asks
      * @return the page to send the person to, and what to keep until they come back

@@ -3,6 +3,7 @@ package io.traderspost.stream;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import io.traderspost.internal.ApiClient;
 import io.traderspost.model.Bar;
 import io.traderspost.model.BarList;
@@ -13,6 +14,7 @@ import io.traderspost.model.StreamChannel;
 import io.traderspost.model.TradingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -28,41 +30,49 @@ final class StreamParser {
         try {
             json = MAPPER.readTree(text);
         } catch (java.io.IOException | RuntimeException notJson) {
-            return new StreamEvent.Unknown(endpoint, "", text, null);
+            return unknown(endpoint, "", text, MissingNode.getInstance(), null);
         }
-        String type = json == null ? "" : json.path("type").asText("");
+        String type = json.path("type").asText("");
         OffsetDateTime ts = time(json, "ts");
         try {
             StreamEvent event = known(endpoint, type, text, json, ts);
-            return event != null ? event : new StreamEvent.Unknown(endpoint, type, text, ts);
+            return event != null ? event : unknown(endpoint, type, text, json, ts);
         } catch (java.io.IOException | RuntimeException unreadable) {
-            return new StreamEvent.Unknown(endpoint, type, text, ts);
+            return unknown(endpoint, type, text, json, ts);
         }
+    }
+
+    private static StreamEvent unknown(StreamEndpoint endpoint, String type, String raw, JsonNode json, OffsetDateTime ts) {
+        return new StreamEvent.Unknown(endpoint, type, raw, ts, envelope(json), json.path("data").isObject() ? map(json.get("data")) : null);
+    }
+
+    private static Map<String, Object> map(JsonNode object) {
+        return MAPPER.convertValue(object, new TypeReference<Map<String, Object>>() { });
     }
 
     private static StreamEvent known(StreamEndpoint endpoint, String type, String raw, JsonNode json, OffsetDateTime ts) throws java.io.IOException {
         if (!complete(type, json)) {
             return null;
         }
+        JsonNode data = json.path("data");
         switch (type) {
             case "hello":
                 return new StreamEvent.Hello(endpoint, raw, ts, json.path("session_id").asText(null), time(json, "expires_at"), json.path("heartbeat_interval_ms").asLong(25000));
             case "quote":
-                return new StreamEvent.QuoteUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json.path("source")), MAPPER.treeToValue(json.path("data"), Quote.class));
+                return new StreamEvent.QuoteUpdate(endpoint, raw, ts, envelope(json), MAPPER.treeToValue(data.path("quote"), Quote.class));
             case "bar":
-                return new StreamEvent.BarUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json.path("source")), bar(json.path("data")));
+                return new StreamEvent.BarUpdate(endpoint, raw, ts, envelope(json), bar(data.path("bar")));
             case "order":
-                JsonNode fill = json.path("fill");
-                return new StreamEvent.OrderUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json), json.path("seq").asLong(), json.path("event").asText(null),
-                    MAPPER.treeToValue(json.path("data"), Order.class), fill.isObject() ? new StreamFill(text(fill, "execution_id"), text(fill, "quantity"), text(fill, "price")) : null);
+                JsonNode fill = data.path("fill");
+                return new StreamEvent.OrderUpdate(endpoint, raw, ts, envelope(json), json.path("seq").asLong(),
+                    MAPPER.treeToValue(data.path("order"), Order.class), fill.isObject() ? new StreamFill(text(fill, "execution_id"), text(fill, "quantity"), text(fill, "price")) : null);
             case "position":
-                return new StreamEvent.PositionUpdate(endpoint, raw, ts, strings(json.path("subscriptions")), source(json), json.path("seq").asLong(), change(json.path("data")));
+                return new StreamEvent.PositionUpdate(endpoint, raw, ts, envelope(json), json.path("seq").asLong(), change(data.path("position")));
             case "snapshot":
                 return snapshot(endpoint, raw, json, ts);
-            case "account.status":
-                return new StreamEvent.AccountStatus(endpoint, raw, ts, source(json), StreamChannel.fromValue(json.path("channel").asText(null)), StreamState.fromValue(json.path("state").asText(null)), text(json, "reason"));
-            case "source.status":
-                return new StreamEvent.SourceStatus(endpoint, raw, ts, text(json, "source"), StreamChannel.fromValue(json.path("channel").asText(null)), StreamState.fromValue(json.path("state").asText(null)), text(json, "reason"));
+            case "status":
+                JsonNode status = data.path("status");
+                return new StreamEvent.Status(endpoint, raw, ts, envelope(json), StreamState.fromValue(text(status, "state")), text(status, "reason"), time(status, "since"));
             case "subscribed":
             case "unsubscribed":
             case "modified":
@@ -74,7 +84,7 @@ final class StreamParser {
             case "goodbye":
                 return new StreamEvent.Goodbye(endpoint, raw, ts, text(json, "reason"), json.hasNonNull("reconnect_after_ms") ? json.get("reconnect_after_ms").asLong() : null);
             case "access.changed":
-                return new StreamEvent.AccessChanged(endpoint, raw, ts, json.path("grant_version").asLong());
+                return accessChanged(endpoint, raw, json, ts);
             default:
                 return appEvent(endpoint, type, raw, json, ts);
         }
@@ -85,14 +95,18 @@ final class StreamParser {
      * a message that is not one.
      */
     private static StreamEvent appEvent(StreamEndpoint endpoint, String type, String raw, JsonNode json, OffsetDateTime ts) {
-        OffsetDateTime occurredAt = time(json, "occurred_at");
-        if (occurredAt == null || !json.hasNonNull("event_id") || !json.hasNonNull("stream") || !json.hasNonNull("event")
-            || !json.hasNonNull("account_id") || !json.path("data").isObject()) {
+        if (!json.hasNonNull("event_id") || !json.hasNonNull("channel") || !json.hasNonNull("event") || !json.path("context").hasNonNull("account_id")
+            || !json.path("data").isObject()) {
             return null;
         }
-        Map<String, Object> data = MAPPER.convertValue(json.get("data"), new TypeReference<Map<String, Object>>() { });
-        return new StreamEvent.AppEvent(endpoint, StreamMessageType.fromValue(type), raw, ts, strings(json.path("subscriptions")), text(json, "stream"), text(json, "event"),
-            text(json, "event_id"), text(json, "account_id"), occurredAt, data);
+        JsonNode data = json.get("data");
+        JsonNode signal = data.path("signal");
+        JsonNode trade = data.path("trade");
+        JsonNode analytics = data.path("analytics");
+        return new StreamEvent.AppEvent(endpoint, StreamMessageType.fromValue(type), raw, ts, envelope(json), text(json, "event_id"),
+            signal.isObject() ? new StreamSignal(text(signal, "id"), text(signal, "webhook_id")) : null,
+            trade.isObject() ? new StreamTrade(text(trade, "id"), text(trade, "subscription_id"), text(trade, "strategy_id"), text(trade, "status")) : null,
+            analytics.isObject() ? new StreamAnalytics(text(analytics, "id")) : null, map(data));
     }
 
     /**
@@ -100,25 +114,32 @@ final class StreamParser {
      * with its raw JSON, so the accessors documented as never null never answer null.
      */
     private static boolean complete(String type, JsonNode json) {
+        JsonNode context = json.path("context");
+        JsonNode data = json.path("data");
+        boolean ofAccount = context.hasNonNull("connection_account_id") && json.hasNonNull("channel");
+        boolean ofSource = context.hasNonNull("source") && json.hasNonNull("channel");
         switch (type) {
             case "hello":
                 return json.hasNonNull("session_id") && json.hasNonNull("expires_at");
             case "quote":
-                return json.path("data").isObject() && json.path("source").isObject();
+                return data.path("quote").isObject() && (ofAccount || ofSource);
             case "bar":
-                JsonNode bar = json.path("data");
-                return json.path("source").isObject() && bar.hasNonNull("symbol") && bar.hasNonNull("timeframe") && bar.hasNonNull("session") && bar.hasNonNull("time")
+                JsonNode bar = data.path("bar");
+                return (ofAccount || ofSource) && bar.hasNonNull("symbol") && bar.hasNonNull("timeframe") && bar.hasNonNull("session") && bar.hasNonNull("time")
                     && bar.hasNonNull("open") && bar.hasNonNull("high") && bar.hasNonNull("low") && bar.hasNonNull("close") && bar.path("closed").isBoolean();
             case "order":
-                return json.path("data").isObject() && !json.path("data").isEmpty() && json.hasNonNull("connection_account_id") && json.hasNonNull("event");
+                return data.path("order").isObject() && !data.path("order").isEmpty() && ofAccount && json.hasNonNull("event");
             case "position":
-                return json.path("data").isObject() && json.path("data").hasNonNull("symbol") && json.path("data").hasNonNull("side") && json.path("data").hasNonNull("quantity") && json.hasNonNull("connection_account_id");
+                JsonNode position = data.path("position");
+                return position.hasNonNull("symbol") && position.hasNonNull("side") && position.hasNonNull("quantity") && ofAccount;
             case "snapshot":
-                return json.path("data").isArray() && json.hasNonNull("connection_account_id") && json.hasNonNull("stream") && json.hasNonNull("subscription_id") && json.hasNonNull("as_of") && json.hasNonNull("reason");
-            case "account.status":
-                return json.hasNonNull("connection_account_id") && json.hasNonNull("channel") && json.hasNonNull("state");
-            case "source.status":
-                return json.hasNonNull("source") && json.hasNonNull("channel") && json.hasNonNull("state");
+                String list = json.path("channel").asText();
+                // A list that is missing is not an empty one: the reader replaces what it holds with it.
+                return (data.path(list).isArray() || data.isObject() && !list.equals("orders") && !list.equals("positions")) && ofAccount && json.path("subscriptions").isArray() && json.hasNonNull("as_of") && json.hasNonNull("reason");
+            case "status":
+                return (ofAccount || ofSource || context.hasNonNull("account_id") && json.hasNonNull("channel")) && data.path("status").hasNonNull("state");
+            case "access.changed":
+                return data.path("access").isObject();
             case "error":
                 return json.hasNonNull("code") && json.hasNonNull("message");
             case "goodbye":
@@ -129,17 +150,40 @@ final class StreamParser {
     }
 
     private static StreamEvent snapshot(StreamEndpoint endpoint, String raw, JsonNode json, OffsetDateTime ts) throws java.io.IOException {
-        String stream = json.path("stream").asText("");
+        JsonNode data = json.path("data");
+        String channel = text(json, "channel");
         List<Order> orders = new ArrayList<>();
         List<StreamPosition> positions = new ArrayList<>();
-        for (JsonNode item : json.path("data")) {
-            if (stream.equals("orders")) {
+        if (channel.equals("orders")) {
+            for (JsonNode item : data.path("orders")) {
                 orders.add(MAPPER.treeToValue(item, Order.class));
-            } else {
+            }
+        } else if (channel.equals("positions")) {
+            for (JsonNode item : data.path("positions")) {
                 positions.add(new StreamPosition(text(item, "symbol"), text(item, "asset_class"), text(item, "side"), text(item, "quantity"), text(item, "average_entry_price"), text(item, "unrealized_pl"), text(item, "market_value"), text(item, "current_price"), text(item, "underlying_symbol"), text(item, "strike_price"), text(item, "option_type"), text(item, "expiration_date"), text(item, "cost_basis"), text(item, "lastday_price"), text(item, "unrealized_intraday_pl"), text(item, "value_currency"), text(item, "point_value"), text(item, "min_move"), text(item, "asset_id"), text(item, "ticker_id")));
             }
         }
-        return new StreamEvent.Snapshot(endpoint, raw, ts, text(json, "subscription_id"), source(json), stream, json.path("seq").asLong(), time(json, "as_of"), text(json, "reason"), json.path("part").asInt(1), json.path("parts").asInt(1), orders, positions);
+        return new StreamEvent.Snapshot(endpoint, raw, ts, envelope(json), json.path("seq").asLong(), time(json, "as_of"), text(json, "reason"), json.path("part").asInt(1), json.path("parts").asInt(1), orders, positions);
+    }
+
+    /** An entry that names no account is left out, so one bad entry does not hide the rest. */
+    private static StreamEvent accessChanged(StreamEndpoint endpoint, String raw, JsonNode json, OffsetDateTime ts) {
+        JsonNode access = json.path("data").path("access");
+        List<AddedAccount> added = new ArrayList<>();
+        for (JsonNode account : access.path("added")) {
+            if (account.hasNonNull("connection_account_id")) {
+                List<StreamChannel> channels = new ArrayList<>();
+                strings(account.path("channels")).forEach(channel -> channels.add(StreamChannel.fromValue(channel)));
+                added.add(new AddedAccount(text(account, "connection_account_id"), TradingMode.fromValue(text(account, "mode")), text(account, "broker_slug"), text(account, "platform_broker_slug"), Collections.unmodifiableList(channels)));
+            }
+        }
+        List<RemovedAccount> removed = new ArrayList<>();
+        for (JsonNode account : access.path("removed")) {
+            if (account.hasNonNull("connection_account_id")) {
+                removed.add(new RemovedAccount(text(account, "connection_account_id"), TradingMode.fromValue(text(account, "mode")), text(account, "reason")));
+            }
+        }
+        return new StreamEvent.AccessChanged(endpoint, raw, ts, envelope(json), added, removed, access.path("grant_version").asLong());
     }
 
     private static StreamBar bar(JsonNode data) throws java.io.IOException {
@@ -150,8 +194,21 @@ final class StreamParser {
         return new PositionChange(text(data, "symbol"), text(data, "asset_class"), text(data, "side"), text(data, "quantity"), data.path("closed").asBoolean(false), text(data, "average_entry_price"));
     }
 
-    private static StreamSource source(JsonNode node) {
-        return new StreamSource(text(node, "connection_account_id"), node.hasNonNull("mode") ? TradingMode.fromValue(node.get("mode").asText()) : null, text(node, "broker_slug"), text(node, "platform_broker_slug"), text(node, "source"));
+    private static StreamEvent.Envelope envelope(JsonNode json) {
+        JsonNode subscriptions = json.path("subscriptions");
+        return new StreamEvent.Envelope(subscriptions.isArray() ? strings(subscriptions) : null, context(json), channel(json), text(json, "event"), time(json, "occurred_at"));
+    }
+
+    private static StreamChannel channel(JsonNode json) {
+        return StreamChannel.fromValue(text(json, "channel"));
+    }
+
+    private static StreamContext context(JsonNode json) {
+        JsonNode context = json.path("context");
+        if (!context.isObject()) {
+            return null;
+        }
+        return new StreamContext(text(context, "connection_account_id"), context.hasNonNull("mode") ? TradingMode.fromValue(context.get("mode").asText()) : null, text(context, "broker_slug"), text(context, "platform_broker_slug"), text(context, "source"), text(context, "account_id"));
     }
 
     private static List<RejectedSymbol> rejected(JsonNode array) {

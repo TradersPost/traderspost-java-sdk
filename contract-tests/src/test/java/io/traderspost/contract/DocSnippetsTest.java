@@ -41,7 +41,7 @@ class DocSnippetsTest {
     /** What the text around a snippet says is there: the client, ids, an order and the like. Locals of the block shadow them. */
     private static final String SCOPE = String.join("\n",
         "    TradersPostClient client; String accountId, strategyId, orderId, tradeId, subscriptionId, connectionId, key;",
-        "    CreateOrderInput order; HttpClient myHttpClient; StreamSession stream; StreamEvent event; Path caFile; StreamClock fakeClock;\n    StreamEvent.OrderUpdate orderUpdate, update; StreamEvent.PositionUpdate positionUpdate; StreamEvent.Snapshot snapshot; StreamEvent.AccountStatus status;",
+        "    CreateOrderInput order; HttpClient myHttpClient; StreamSession stream; StreamEvent event; Path caFile; StreamClock fakeClock;\n    StreamEvent.OrderUpdate orderUpdate, update; StreamEvent.PositionUpdate positionUpdate; StreamEvent.Snapshot snapshot; StreamEvent.Status status;",
         "    WebSocketConnector.Connection myFakeConnection(WebSocketConnector.Handler handler) { return null; }");
 
     @Test

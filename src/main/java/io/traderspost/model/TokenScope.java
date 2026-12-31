@@ -35,6 +35,8 @@ public final class TokenScope {
 
   public static final TokenScope READ_TRADING = new TokenScope("read:trading");
 
+  public static final TokenScope READ_ANALYTICS = new TokenScope("read:analytics");
+
   public static final TokenScope WRITE_CONFIG = new TokenScope("write:config");
 
   public static final TokenScope WRITE_TRADING_PAPER = new TokenScope("write:trading:paper");
@@ -48,7 +50,7 @@ public final class TokenScope {
   public static final TokenScope STREAM_EVENTS = new TokenScope("stream:events");
 
 
-  private static final java.util.List<TokenScope> KNOWN = java.util.Collections.unmodifiableList(java.util.Arrays.asList(READ_ACCOUNT, READ_TRADING, WRITE_CONFIG, WRITE_TRADING_PAPER, WRITE_TRADING_LIVE, STREAM_MARKET, STREAM_TRADING, STREAM_EVENTS));
+  private static final java.util.List<TokenScope> KNOWN = java.util.Collections.unmodifiableList(java.util.Arrays.asList(READ_ACCOUNT, READ_TRADING, READ_ANALYTICS, WRITE_CONFIG, WRITE_TRADING_PAPER, WRITE_TRADING_LIVE, STREAM_MARKET, STREAM_TRADING, STREAM_EVENTS));
 
   private final String value;
 

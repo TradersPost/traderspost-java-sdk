@@ -28,19 +28,22 @@ import java.util.Map;
  * <p><b>What is never null.</b> A message that lacks a field the protocol guarantees for its type is not delivered as that type: it
  * arrives as {@link Unknown} with its raw JSON, so the accessors below that say "never null" can be used without a check.
  * <ul>
- * <li>{@link Hello}: session id and expiry. {@link QuoteUpdate}: subscriptions, source and quote. {@link BarUpdate}: subscriptions, source and
- * bar; only the volume of the bar may be null. {@link OrderUpdate}: subscriptions,
- * source (an account), sequence number, event and a non-empty order; only {@link OrderUpdate#getFill()} may be null.
- * {@link PositionUpdate}: subscriptions, source (an account) and the position with its symbol, side and quantity; its asset class
- * and average entry price may be null. {@link Snapshot}: subscription id, source (an account), stream, sequence, time, reason, chunk
- * numbers and both lists (one of them empty, never null).</li>
- * <li>{@link AppEvent}: subscriptions, stream, event, event id, account id, time and data.</li>
- * <li>{@link AccountStatus} and {@link SourceStatus}: source, channel and state; the reason is null when the server gives none.
- * {@link ErrorMessage}: code and message, the id is null when no command caused it. {@link Goodbye}: the reason; the delay is null
+ * <li>{@link Hello}: session id and expiry.</li>
+ * <li>Every {@link DataMessage}: subscriptions, context and channel (an {@link AccessChanged} is about the whole connection: its subscriptions are empty, and
+ * its context and channel are null); {@link DataMessage#getOccurredAt()} is null when the source gives no time,
+ * and {@link DataMessage#getEvent()} is null when it does not name what happened. {@link QuoteUpdate}: the quote. {@link BarUpdate}: the bar; only its volume
+ * may be null. {@link OrderUpdate}: context (a connection account), sequence number, event and a non-empty order;
+ * {@link OrderUpdate#getFill()} may be null. {@link PositionUpdate}: context (a connection account) and the position with its symbol, side and
+ * quantity; its asset class and average entry price may be null. {@link AppEvent}: context (your TradersPost account), event, event id and data; of its signal, trade and
+ * analytics only the one its type names is not null. {@link Snapshot}: context (a connection account), sequence, time, reason, chunk
+ * numbers and both lists (one of them empty, never null). {@link Status}: state; the reason is null while it is open and when none is known.
+ * {@link AccessChanged}: both lists.</li>
+ * <li>{@link ErrorMessage}: code and message, the id is null when no command caused it. {@link Goodbye}: the reason; the delay is null
  * when none was asked for.</li>
  * <li>{@link Acknowledgement}: the type; the id, subscription id and expiry depend on the type and are null when the server sends none.</li>
  * <li>Of every event, {@link #getEndpoint()} and {@link #getType()} are never null; {@link #getTs()} is null when the server omits
  * it and for events the client makes; {@link #getRaw()} is null only for those.</li>
+ * <li>{@link Unknown}: only those. Each part of its envelope is null when the message does not have it.</li>
  * </ul>
  * Fields of the models ({@code Order}, {@code Quote}) are nullable exactly as in REST: see the API reference.
  */
@@ -139,35 +142,98 @@ public abstract class StreamEvent {
         }
     }
 
-    /** The latest quote of a symbol (conflated: the latest value, not every tick). */
-    public static final class QuoteUpdate extends StreamEvent {
+    /**
+     * An event of the API: a quote, a bar, an order, a position, a snapshot, a status, an app event or a change of access. They all have the same envelope,
+     * which says whose they are, on which channel and when it happened.
+     */
+    public abstract static class DataMessage extends StreamEvent {
         private final List<String> subscriptions;
-        private final StreamSource source;
-        private final Quote quote;
+        private final StreamContext context;
+        private final StreamChannel channel;
+        private final String event;
+        private final OffsetDateTime occurredAt;
 
-        QuoteUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, List<String> subscriptions, StreamSource source, Quote quote) {
-            super(endpoint, StreamMessageType.QUOTE, raw, ts);
-            this.subscriptions = Collections.unmodifiableList(subscriptions);
-            this.source = source;
-            this.quote = quote;
+        DataMessage(StreamEndpoint endpoint, StreamMessageType type, String raw, OffsetDateTime ts, Envelope envelope) {
+            super(endpoint, type, raw, ts);
+            this.subscriptions = envelope.subscriptions == null ? Collections.emptyList() : Collections.unmodifiableList(envelope.subscriptions);
+            this.context = envelope.context;
+            this.channel = envelope.channel;
+            this.event = envelope.event;
+            this.occurredAt = envelope.occurredAt;
         }
 
         /**
-         * The subscription this frame is for.
+         * The subscriptions this message is for.
          *
-         * @return the ids
+         * @return the ids, empty when it is about the whole connection
          */
         public List<String> getSubscriptions() {
             return subscriptions;
         }
 
         /**
-         * Where the quote came from: an account or a market data feed.
+         * Whose the message is: a connection account or a market data feed for a quote or a bar, a connection account for an order, a
+         * position or a snapshot, your TradersPost account for an app event, any of the three for a status.
          *
-         * @return the source
+         * @return the context, null only for an {@link AccessChanged}
          */
-        public StreamSource getSource() {
-            return source;
+        public StreamContext getContext() {
+            return context;
+        }
+
+        /**
+         * The channel it came on, such as {@code quotes}, {@code orders} or {@code signals}.
+         *
+         * @return the channel, null only for an {@link AccessChanged}
+         */
+        public StreamChannel getChannel() {
+            return channel;
+        }
+
+        /**
+         * What happened. For an order {@code created}, {@code updated}, {@code partially_filled}, {@code filled}, {@code canceled}, {@code rejected},
+         * {@code expired} or {@code replaced}; for an app event such as {@code created} or {@code submitted} (more may come).
+         *
+         * @return the event, never null for an order or an app event, null when the source does not name it
+         */
+        public String getEvent() {
+            return event;
+        }
+
+        /**
+         * When it happened, as the source says. It is never the time of the server, which is {@link #getTs()}.
+         *
+         * @return the time, or null when the source does not say
+         */
+        public OffsetDateTime getOccurredAt() {
+            return occurredAt;
+        }
+    }
+
+    /** What every {@link DataMessage} has besides its data, and what an {@link Unknown} has of it. */
+    static final class Envelope {
+        private final List<String> subscriptions;
+        private final StreamContext context;
+        private final StreamChannel channel;
+        private final String event;
+        private final OffsetDateTime occurredAt;
+
+        Envelope(List<String> subscriptions, StreamContext context, StreamChannel channel, String event, OffsetDateTime occurredAt) {
+            this.subscriptions = subscriptions;
+            this.context = context;
+            this.channel = channel;
+            this.event = event;
+            this.occurredAt = occurredAt;
+        }
+    }
+
+    /** The latest quote of a symbol (conflated: the latest value, not every tick). */
+    public static final class QuoteUpdate extends DataMessage {
+        private final Quote quote;
+
+        QuoteUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, Quote quote) {
+            super(endpoint, StreamMessageType.QUOTE, raw, ts, envelope);
+            this.quote = quote;
         }
 
         /**
@@ -185,34 +251,12 @@ public abstract class StreamEvent {
      * again, corrected. Bars missed while disconnected are not sent again: read them with {@code client.bars()} when
      * the subscription is acknowledged again.
      */
-    public static final class BarUpdate extends StreamEvent {
-        private final List<String> subscriptions;
-        private final StreamSource source;
+    public static final class BarUpdate extends DataMessage {
         private final StreamBar bar;
 
-        BarUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, List<String> subscriptions, StreamSource source, StreamBar bar) {
-            super(endpoint, StreamMessageType.BAR, raw, ts);
-            this.subscriptions = Collections.unmodifiableList(subscriptions);
-            this.source = source;
+        BarUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, StreamBar bar) {
+            super(endpoint, StreamMessageType.BAR, raw, ts, envelope);
             this.bar = bar;
-        }
-
-        /**
-         * The subscription this frame is for.
-         *
-         * @return the ids
-         */
-        public List<String> getSubscriptions() {
-            return subscriptions;
-        }
-
-        /**
-         * Where the bar came from: an account or a market data feed.
-         *
-         * @return the source
-         */
-        public StreamSource getSource() {
-            return source;
         }
 
         /**
@@ -226,64 +270,30 @@ public abstract class StreamEvent {
 
         /** What names the bar: two events with the same one are two states of it. */
         List<Object> identity() {
-            return Arrays.asList(source.getConnectionAccountId(), source.getSource(), bar.getSymbol(), bar.getTimeframe(), bar.getSession(), bar.getTime().toInstant(), subscriptions);
+            return Arrays.asList(getContext().getConnectionAccountId(), getContext().getMode(), getContext().getSource(), bar.getSymbol(), bar.getTimeframe(), bar.getSession(), bar.getTime().toInstant(), getSubscriptions());
         }
     }
 
     /** An order of an account after a change, complete, as REST has it. */
-    public static final class OrderUpdate extends StreamEvent {
-        private final List<String> subscriptions;
-        private final StreamSource source;
+    public static final class OrderUpdate extends DataMessage {
         private final long seq;
-        private final String event;
         private final Order order;
         private final StreamFill fill;
 
-        OrderUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, List<String> subscriptions, StreamSource source, long seq, String event, Order order, StreamFill fill) {
-            super(endpoint, StreamMessageType.ORDER, raw, ts);
-            this.subscriptions = Collections.unmodifiableList(subscriptions);
-            this.source = source;
+        OrderUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, long seq, Order order, StreamFill fill) {
+            super(endpoint, StreamMessageType.ORDER, raw, ts, envelope);
             this.seq = seq;
-            this.event = event;
             this.order = order;
             this.fill = fill;
         }
 
         /**
-         * The subscription this frame is for.
-         *
-         * @return the ids
-         */
-        public List<String> getSubscriptions() {
-            return subscriptions;
-        }
-
-        /**
-         * The account the change is on. Never null; {@link StreamSource#getConnectionAccountId()} is set.
-         *
-         * @return the account
-         */
-        public StreamSource getSource() {
-            return source;
-        }
-
-        /**
-         * Rises by one for each account and stream on a socket: a gap means a missed event, so ask for a resync.
+         * Rises by one for each account and channel on a socket: a gap means a missed event, so ask for a resync.
          *
          * @return the sequence number
          */
         public long getSeq() {
             return seq;
-        }
-
-        /**
-         * What happened: {@code created}, {@code updated}, {@code partially_filled}, {@code filled}, {@code canceled}, {@code rejected},
-         * {@code expired} or {@code replaced} (more may come).
-         *
-         * @return the event
-         */
-        public String getEvent() {
-            return event;
         }
 
         /**
@@ -296,8 +306,7 @@ public abstract class StreamEvent {
         }
 
         /**
-         * The execution that caused the change. This is the only field of an order message that is often absent: null when the change
-         * did not fill anything.
+         * The execution that caused the change. Null when the change did not fill anything.
          *
          * @return the fill, or null
          */
@@ -307,40 +316,18 @@ public abstract class StreamEvent {
     }
 
     /** A change to one position of an account. */
-    public static final class PositionUpdate extends StreamEvent {
-        private final List<String> subscriptions;
-        private final StreamSource source;
+    public static final class PositionUpdate extends DataMessage {
         private final long seq;
         private final PositionChange position;
 
-        PositionUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, List<String> subscriptions, StreamSource source, long seq, PositionChange position) {
-            super(endpoint, StreamMessageType.POSITION, raw, ts);
-            this.subscriptions = Collections.unmodifiableList(subscriptions);
-            this.source = source;
+        PositionUpdate(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, long seq, PositionChange position) {
+            super(endpoint, StreamMessageType.POSITION, raw, ts, envelope);
             this.seq = seq;
             this.position = position;
         }
 
         /**
-         * The subscription this frame is for.
-         *
-         * @return the ids
-         */
-        public List<String> getSubscriptions() {
-            return subscriptions;
-        }
-
-        /**
-         * The account the change is on.
-         *
-         * @return the account
-         */
-        public StreamSource getSource() {
-            return source;
-        }
-
-        /**
-         * Rises by one for each account and stream on a socket.
+         * Rises by one for each account and channel on a socket.
          *
          * @return the sequence number
          */
@@ -363,10 +350,7 @@ public abstract class StreamEvent {
      * The full state of the orders or the positions of one account. Replace what you hold with it. A large state comes in chunks
      * ({@link #getPart()} of {@link #getParts()}) that share one {@link #getSeq()}; it is whole when all have arrived.
      */
-    public static final class Snapshot extends StreamEvent {
-        private final String subscriptionId;
-        private final StreamSource source;
-        private final String stream;
+    public static final class Snapshot extends DataMessage {
         private final long seq;
         private final OffsetDateTime asOf;
         private final String reason;
@@ -375,11 +359,8 @@ public abstract class StreamEvent {
         private final List<Order> orders;
         private final List<StreamPosition> positions;
 
-        Snapshot(StreamEndpoint endpoint, String raw, OffsetDateTime ts, String subscriptionId, StreamSource source, String stream, long seq, OffsetDateTime asOf, String reason, int part, int parts, List<Order> orders, List<StreamPosition> positions) {
-            super(endpoint, StreamMessageType.SNAPSHOT, raw, ts);
-            this.subscriptionId = subscriptionId;
-            this.source = source;
-            this.stream = stream;
+        Snapshot(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, long seq, OffsetDateTime asOf, String reason, int part, int parts, List<Order> orders, List<StreamPosition> positions) {
+            super(endpoint, StreamMessageType.SNAPSHOT, raw, ts, envelope);
             this.seq = seq;
             this.asOf = asOf;
             this.reason = reason;
@@ -387,33 +368,6 @@ public abstract class StreamEvent {
             this.parts = parts;
             this.orders = Collections.unmodifiableList(orders);
             this.positions = Collections.unmodifiableList(positions);
-        }
-
-        /**
-         * The subscription the snapshot is for.
-         *
-         * @return the id
-         */
-        public String getSubscriptionId() {
-            return subscriptionId;
-        }
-
-        /**
-         * The account the state is of.
-         *
-         * @return the account
-         */
-        public StreamSource getSource() {
-            return source;
-        }
-
-        /**
-         * {@code orders} or {@code positions}.
-         *
-         * @return the stream
-         */
-        public String getStream() {
-            return stream;
         }
 
         /**
@@ -462,7 +416,7 @@ public abstract class StreamEvent {
         }
 
         /**
-         * The orders of this chunk (for the {@code orders} stream).
+         * The orders of this chunk (for the {@code orders} channel).
          *
          * @return the orders
          */
@@ -471,7 +425,7 @@ public abstract class StreamEvent {
         }
 
         /**
-         * The positions of this chunk (for the {@code positions} stream).
+         * The positions of this chunk (for the {@code positions} channel).
          *
          * @return the positions
          */
@@ -486,51 +440,20 @@ public abstract class StreamEvent {
      * not know. There is no replay: read what you missed from REST after connecting. An event can arrive twice: drop a repeat by
      * {@link #getEventId()}.
      */
-    public static final class AppEvent extends StreamEvent {
-        private final List<String> subscriptions;
-        private final String stream;
-        private final String event;
+    public static final class AppEvent extends DataMessage {
         private final String eventId;
-        private final String accountId;
-        private final OffsetDateTime occurredAt;
+        private final StreamSignal signal;
+        private final StreamTrade trade;
+        private final StreamAnalytics analytics;
         private final Map<String, Object> data;
 
-        AppEvent(StreamEndpoint endpoint, StreamMessageType type, String raw, OffsetDateTime ts, List<String> subscriptions, String stream, String event, String eventId, String accountId, OffsetDateTime occurredAt, Map<String, Object> data) {
-            super(endpoint, type, raw, ts);
-            this.subscriptions = Collections.unmodifiableList(subscriptions);
-            this.stream = stream;
-            this.event = event;
+        AppEvent(StreamEndpoint endpoint, StreamMessageType type, String raw, OffsetDateTime ts, Envelope envelope, String eventId, StreamSignal signal, StreamTrade trade, StreamAnalytics analytics, Map<String, Object> data) {
+            super(endpoint, type, raw, ts, envelope);
             this.eventId = eventId;
-            this.accountId = accountId;
-            this.occurredAt = occurredAt;
+            this.signal = signal;
+            this.trade = trade;
+            this.analytics = analytics;
             this.data = Collections.unmodifiableMap(data);
-        }
-
-        /**
-         * The subscription this frame is for.
-         *
-         * @return the ids
-         */
-        public List<String> getSubscriptions() {
-            return subscriptions;
-        }
-
-        /**
-         * The channel, such as {@code signals} or {@code trades}.
-         *
-         * @return the channel
-         */
-        public String getStream() {
-            return stream;
-        }
-
-        /**
-         * What happened, such as {@code created} or {@code submitted} (more may come).
-         *
-         * @return the event
-         */
-        public String getEvent() {
-            return event;
         }
 
         /**
@@ -543,25 +466,34 @@ public abstract class StreamEvent {
         }
 
         /**
-         * The TradersPost account it happened on.
+         * The signal, of a {@code signal} event.
          *
-         * @return the id
+         * @return the signal, or null for another type
          */
-        public String getAccountId() {
-            return accountId;
+        public StreamSignal getSignal() {
+            return signal;
         }
 
         /**
-         * When it happened.
+         * The trade, of a {@code trade} event.
          *
-         * @return the time
+         * @return the trade, or null for another type
          */
-        public OffsetDateTime getOccurredAt() {
-            return occurredAt;
+        public StreamTrade getTrade() {
+            return trade;
         }
 
         /**
-         * The ids to read it with over REST and whatever else the server says, unknown keys kept.
+         * The Analytics results, of an {@code analytics} event.
+         *
+         * @return the results, or null for another type
+         */
+        public StreamAnalytics getAnalytics() {
+            return analytics;
+        }
+
+        /**
+         * The whole data as the server sends it, unknown keys kept: the object of a type this version does not know is here, under its name.
          *
          * @return the data, not to be changed
          */
@@ -570,107 +502,47 @@ public abstract class StreamEvent {
         }
     }
 
-    /** The health of one broker account's upstream for a channel. A failing broker never closes the socket. */
-    public static final class AccountStatus extends StreamEvent {
-        private final StreamSource source;
-        private final StreamChannel channel;
+    /**
+     * The health of the upstream of a channel, for whoever {@link #getContext()} names: a connection account, a market data feed, or your TradersPost
+     * account for the app events, where those that happen while it is not open are not sent later. A failing broker never closes the socket.
+     */
+    public static final class Status extends DataMessage {
         private final StreamState state;
         private final String reason;
+        private final OffsetDateTime since;
 
-        AccountStatus(StreamEndpoint endpoint, String raw, OffsetDateTime ts, StreamSource source, StreamChannel channel, StreamState state, String reason) {
-            super(endpoint, StreamMessageType.ACCOUNT_STATUS, raw, ts);
-            this.source = source;
-            this.channel = channel;
+        Status(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, StreamState state, String reason, OffsetDateTime since) {
+            super(endpoint, StreamMessageType.STATUS, raw, ts, envelope);
             this.state = state;
             this.reason = reason;
-        }
-
-        /**
-         * The account.
-         *
-         * @return the account
-         */
-        public StreamSource getSource() {
-            return source;
-        }
-
-        /**
-         * The channel whose upstream this is.
-         *
-         * @return the channel
-         */
-        public StreamChannel getChannel() {
-            return channel;
+            this.since = since;
         }
 
         /**
          * Whether the upstream is open.
          *
-         * @return the state
+         * @return the state, never null
          */
         public StreamState getState() {
             return state;
         }
 
         /**
-         * Why it is not open, when the server says.
+         * Why it is not open, such as {@code upstream}.
          *
-         * @return the reason or null
+         * @return the reason, or null while it is open and when none is known
          */
         public String getReason() {
             return reason;
         }
-    }
-
-    /** The health of one market data feed's upstream. */
-    public static final class SourceStatus extends StreamEvent {
-        private final String source;
-        private final StreamChannel channel;
-        private final StreamState state;
-        private final String reason;
-
-        SourceStatus(StreamEndpoint endpoint, String raw, OffsetDateTime ts, String source, StreamChannel channel, StreamState state, String reason) {
-            super(endpoint, StreamMessageType.SOURCE_STATUS, raw, ts);
-            this.source = source;
-            this.channel = channel;
-            this.state = state;
-            this.reason = reason;
-        }
 
         /**
-         * The id of the feed.
+         * When it entered this state, the same as {@link #getOccurredAt()}.
          *
-         * @return the id
+         * @return the time, or null when the server does not say
          */
-        public String getSource() {
-            return source;
-        }
-
-        /**
-         * The channel whose upstream this is.
-         *
-         * @return the channel
-         */
-        public StreamChannel getChannel() {
-            return channel;
-        }
-
-        /**
-         * Whether the upstream is open.
-         *
-         * @return the state
-         */
-        public StreamState getState() {
-            return state;
-        }
-
-        /**
-         * Why it is not open, when the server says.
-         *
-         * @return the reason or null
-         */
-        public String getReason() {
-            return reason;
+        public OffsetDateTime getSince() {
+            return since;
         }
     }
 
@@ -817,13 +689,35 @@ public abstract class StreamEvent {
         }
     }
 
-    /** The accounts the credential may stream changed. */
-    public static final class AccessChanged extends StreamEvent {
+    /** The accounts the credential may stream changed. It is about the whole connection: its subscriptions are empty, and its context and channel are null. */
+    public static final class AccessChanged extends DataMessage {
+        private final List<AddedAccount> added;
+        private final List<RemovedAccount> removed;
         private final long grantVersion;
 
-        AccessChanged(StreamEndpoint endpoint, String raw, OffsetDateTime ts, long grantVersion) {
-            super(endpoint, StreamMessageType.ACCESS_CHANGED, raw, ts);
+        AccessChanged(StreamEndpoint endpoint, String raw, OffsetDateTime ts, Envelope envelope, List<AddedAccount> added, List<RemovedAccount> removed, long grantVersion) {
+            super(endpoint, StreamMessageType.ACCESS_CHANGED, raw, ts, envelope);
+            this.added = Collections.unmodifiableList(added);
+            this.removed = Collections.unmodifiableList(removed);
             this.grantVersion = grantVersion;
+        }
+
+        /**
+         * The accounts it may stream from here on.
+         *
+         * @return the accounts, empty when none was added
+         */
+        public List<AddedAccount> getAdded() {
+            return added;
+        }
+
+        /**
+         * The accounts it may no longer stream.
+         *
+         * @return the accounts, empty when none was removed
+         */
+        public List<RemovedAccount> getRemoved() {
+            return removed;
         }
 
         /**
@@ -836,10 +730,72 @@ public abstract class StreamEvent {
         }
     }
 
-    /** A message of a type this version of the SDK does not know. It is kept, never a failure. */
+    /**
+     * A message of a type this version of the SDK does not know. It is kept, never a failure. An event of a new type can be read by its envelope, the same for
+     * every event; each getter answers null when the message does not have that part.
+     */
     public static final class Unknown extends StreamEvent {
-        Unknown(StreamEndpoint endpoint, String type, String raw, OffsetDateTime ts) {
+        private final Envelope envelope;
+        private final Map<String, Object> data;
+
+        Unknown(StreamEndpoint endpoint, String type, String raw, OffsetDateTime ts, Envelope envelope, Map<String, Object> data) {
             super(endpoint, StreamMessageType.fromValue(type == null ? "" : type), raw, ts);
+            this.envelope = envelope;
+            this.data = data == null ? null : Collections.unmodifiableMap(data);
+        }
+
+        /**
+         * The subscriptions this message is for.
+         *
+         * @return the ids, empty when it is about the whole connection, or null
+         */
+        public List<String> getSubscriptions() {
+            return envelope.subscriptions == null ? null : Collections.unmodifiableList(envelope.subscriptions);
+        }
+
+        /**
+         * Whose the message is.
+         *
+         * @return the context, or null
+         */
+        public StreamContext getContext() {
+            return envelope.context;
+        }
+
+        /**
+         * The channel it came on.
+         *
+         * @return the channel, or null
+         */
+        public StreamChannel getChannel() {
+            return envelope.channel;
+        }
+
+        /**
+         * What happened.
+         *
+         * @return the event, or null
+         */
+        public String getEvent() {
+            return envelope.event;
+        }
+
+        /**
+         * When it happened, as the source says.
+         *
+         * @return the time, or null
+         */
+        public OffsetDateTime getOccurredAt() {
+            return envelope.occurredAt;
+        }
+
+        /**
+         * What the message is about, as the server sends it.
+         *
+         * @return the data, not to be changed, or null
+         */
+        public Map<String, Object> getData() {
+            return data;
         }
     }
 
