@@ -44,7 +44,8 @@ import io.traderspost.internal.ApiClient;
   Broker.JSON_PROPERTY_SUPPORTS_OAUTH,
   Broker.JSON_PROPERTY_MODES,
   Broker.JSON_PROPERTY_POWERED_BY,
-  Broker.JSON_PROPERTY_ASSET_CLASSES
+  Broker.JSON_PROPERTY_ASSET_CLASSES,
+  Broker.JSON_PROPERTY_LOGO_URL
 })
 public class Broker {
   public static final String JSON_PROPERTY_ID = "id";
@@ -78,6 +79,10 @@ public class Broker {
   public static final String JSON_PROPERTY_ASSET_CLASSES = "asset_classes";
   @javax.annotation.Nonnull
   private List<AssetClass> assetClasses = new ArrayList<>();
+
+  public static final String JSON_PROPERTY_LOGO_URL = "logo_url";
+  @javax.annotation.Nullable
+  private String logoUrl;
 
   public Broker() { 
   }
@@ -298,6 +303,30 @@ public class Broker {
   }
 
 
+  public Broker logoUrl(@javax.annotation.Nullable String logoUrl) {
+    this.logoUrl = logoUrl;
+    return this;
+  }
+
+  /**
+   * The address of the broker&#39;s logo, an SVG image. Null when TradersPost has none. The logo is a trademark of the broker: use it only to show which broker is meant.
+   * @return logoUrl
+   */
+  @javax.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_LOGO_URL, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public String getLogoUrl() {
+    return logoUrl;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_LOGO_URL, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setLogoUrl(@javax.annotation.Nullable String logoUrl) {
+    this.logoUrl = logoUrl;
+  }
+
+
   /**
    * Return true if this Broker object is equal to o.
    */
@@ -317,12 +346,13 @@ public class Broker {
         Objects.equals(this.supportsOauth, broker.supportsOauth) &&
         Objects.equals(this.modes, broker.modes) &&
         Objects.equals(this.poweredBy, broker.poweredBy) &&
-        Objects.equals(this.assetClasses, broker.assetClasses);
+        Objects.equals(this.assetClasses, broker.assetClasses) &&
+        Objects.equals(this.logoUrl, broker.logoUrl);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, slug, name, isPropFirm, supportsOauth, modes, poweredBy, assetClasses);
+    return Objects.hash(id, slug, name, isPropFirm, supportsOauth, modes, poweredBy, assetClasses, logoUrl);
   }
 
   @Override
@@ -359,6 +389,10 @@ public class Broker {
     }
     if (assetClasses != null) {
       sb.append(separator).append("assetClasses=").append(assetClasses);
+      separator = ", ";
+    }
+    if (logoUrl != null) {
+      sb.append(separator).append("logoUrl=").append(logoUrl);
       separator = ", ";
     }
     return sb.append(")").toString();
@@ -450,6 +484,11 @@ public class Broker {
               ApiClient.urlEncode(ApiClient.valueToString(getAssetClasses().get(i)))));
         }
       }
+    }
+
+    // add `logo_url` to the URL query string
+    if (getLogoUrl() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%slogo_url%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getLogoUrl()))));
     }
 
     return joiner.toString();

@@ -47,7 +47,8 @@ import io.traderspost.internal.ApiClient;
   ConnectionAccount.JSON_PROPERTY_BROKER_ID,
   ConnectionAccount.JSON_PROPERTY_BROKER,
   ConnectionAccount.JSON_PROPERTY_BROKER_SLUG,
-  ConnectionAccount.JSON_PROPERTY_PLATFORM_BROKER_SLUG
+  ConnectionAccount.JSON_PROPERTY_PLATFORM_BROKER_SLUG,
+  ConnectionAccount.JSON_PROPERTY_LOGO_URL
 })
 public class ConnectionAccount {
   public static final String JSON_PROPERTY_ID = "id";
@@ -101,6 +102,10 @@ public class ConnectionAccount {
   public static final String JSON_PROPERTY_PLATFORM_BROKER_SLUG = "platform_broker_slug";
   @javax.annotation.Nonnull
   private String platformBrokerSlug;
+
+  public static final String JSON_PROPERTY_LOGO_URL = "logo_url";
+  @javax.annotation.Nullable
+  private String logoUrl;
 
   public ConnectionAccount() { 
   }
@@ -417,6 +422,30 @@ public class ConnectionAccount {
   }
 
 
+  public ConnectionAccount logoUrl(@javax.annotation.Nullable String logoUrl) {
+    this.logoUrl = logoUrl;
+    return this;
+  }
+
+  /**
+   * The address of the broker&#39;s logo, an SVG image. Null when TradersPost has none. The logo is a trademark of the broker: use it only to show which broker is meant.
+   * @return logoUrl
+   */
+  @javax.annotation.Nullable
+  @JsonProperty(value = JSON_PROPERTY_LOGO_URL, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public String getLogoUrl() {
+    return logoUrl;
+  }
+
+
+  @JsonProperty(value = JSON_PROPERTY_LOGO_URL, required = false)
+  @JsonInclude(value = JsonInclude.Include.ALWAYS)
+  public void setLogoUrl(@javax.annotation.Nullable String logoUrl) {
+    this.logoUrl = logoUrl;
+  }
+
+
   /**
    * Return true if this ConnectionAccount object is equal to o.
    */
@@ -441,12 +470,13 @@ public class ConnectionAccount {
         Objects.equals(this.brokerId, connectionAccount.brokerId) &&
         Objects.equals(this.broker, connectionAccount.broker) &&
         Objects.equals(this.brokerSlug, connectionAccount.brokerSlug) &&
-        Objects.equals(this.platformBrokerSlug, connectionAccount.platformBrokerSlug);
+        Objects.equals(this.platformBrokerSlug, connectionAccount.platformBrokerSlug) &&
+        Objects.equals(this.logoUrl, connectionAccount.logoUrl);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, mode, name, enabled, brokerAccountId, displayAccountId, entryLocked, entryLockUntil, connectionId, brokerId, broker, brokerSlug, platformBrokerSlug);
+    return Objects.hash(id, mode, name, enabled, brokerAccountId, displayAccountId, entryLocked, entryLockUntil, connectionId, brokerId, broker, brokerSlug, platformBrokerSlug, logoUrl);
   }
 
   @Override
@@ -503,6 +533,10 @@ public class ConnectionAccount {
     }
     if (platformBrokerSlug != null) {
       sb.append(separator).append("platformBrokerSlug=").append(platformBrokerSlug);
+      separator = ", ";
+    }
+    if (logoUrl != null) {
+      sb.append(separator).append("logoUrl=").append(logoUrl);
       separator = ", ";
     }
     return sb.append(")").toString();
@@ -603,6 +637,11 @@ public class ConnectionAccount {
     // add `platform_broker_slug` to the URL query string
     if (getPlatformBrokerSlug() != null) {
       joiner.add(String.format(java.util.Locale.ROOT, "%splatform_broker_slug%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getPlatformBrokerSlug()))));
+    }
+
+    // add `logo_url` to the URL query string
+    if (getLogoUrl() != null) {
+      joiner.add(String.format(java.util.Locale.ROOT, "%slogo_url%s=%s", prefix, suffix, ApiClient.urlEncode(ApiClient.valueToString(getLogoUrl()))));
     }
 
     return joiner.toString();

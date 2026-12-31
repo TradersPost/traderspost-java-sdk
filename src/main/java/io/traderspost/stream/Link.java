@@ -646,7 +646,7 @@ final class Link implements Runnable {
             renewAt = renewTime(((StreamEvent.Acknowledgement) event).getExpiresAt());
             renewals = 0;
         } else if (event.getType().equals(StreamMessageType.ACCESS_CHANGED)) {
-            accessChanged(json(text));
+            accessChanged(json(text).path("data").path("access"));
         } else if (event instanceof StreamEvent.Goodbye) {
             goodbyeReconnectMs = ((StreamEvent.Goodbye) event).getReconnectAfterMs();
         }
@@ -707,13 +707,13 @@ final class Link implements Runnable {
         narrow(gone, false);
     }
 
-    private void accessChanged(JsonNode message) {
+    private void accessChanged(JsonNode access) {
         Set<String> gone = new HashSet<>();
-        for (JsonNode account : message.path("removed")) {
+        for (JsonNode account : access.path("removed")) {
             granted.remove(key(account));
             gone.add(account.path("connection_account_id").asText());
         }
-        message.path("added").forEach(account -> granted.add(key(account)));
+        access.path("added").forEach(account -> granted.add(key(account)));
         // An id that is still granted in another mode stays: a filter names ids, not modes.
         gone.removeAll(ids(granted));
         narrow(gone, true);

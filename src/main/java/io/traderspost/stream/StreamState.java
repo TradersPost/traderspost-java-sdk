@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The state of an upstream connection of the stream, as {@code account.status} and {@code source.status} say it.
+ * How the upstream of a channel stands, as a {@code status} message says it.
  *
  * <p>The API may add values, so this is a class and not a Java enum: a value this SDK does not know is read as an instance that keeps
  * the text the API sent. Compare with {@code equals}, or switch on {@link #getValue()}; {@link #isKnown()} says whether it is one of

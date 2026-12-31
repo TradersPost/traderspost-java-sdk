@@ -28,7 +28,7 @@ import java.util.function.Supplier;
  */
 public class TradersPostClient implements AutoCloseable {
     /** The version of this SDK, sent in the User-Agent. */
-    public static final String VERSION = "0.6.0";
+    public static final String VERSION = "0.7.0";
 
     /** The User-Agent every request carries. */
     public static final String USER_AGENT = "traderspost-java/" + VERSION;
@@ -48,15 +48,18 @@ public class TradersPostClient implements AutoCloseable {
     // Weak: a running stream is held by its own threads, one that is over and forgotten can be collected.
     private final Set<StreamSession> streams = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private final AccountResource account;
+    private final AnalyticsResource analytics;
     private final BarsResource bars;
     private final BrokersResource brokers;
     private final ConnectionAccountsResource connectionAccounts;
     private final ConnectionsResource connections;
+    private final MarketResource market;
     private final OptionsResource options;
     private final OrdersResource orders;
     private final PositionsResource positions;
     private final QuotesResource quotes;
     private final SignalsResource signals;
+    private final StocksResource stocks;
     private final StrategiesResource strategies;
     private final StreamingResource streaming;
     private final SubscriptionsResource subscriptions;
@@ -108,15 +111,18 @@ public class TradersPostClient implements AutoCloseable {
         this.gatewayUrl = builder.gatewayUrl;
         this.connection = connection;
         this.account = new AccountResourceImpl(new AccountApi(connection));
+        this.analytics = new AnalyticsResourceImpl(new AnalyticsApi(connection));
         this.bars = new BarsResourceImpl(new BarsApi(connection));
         this.brokers = new BrokersResourceImpl(new BrokersApi(connection));
         this.connectionAccounts = new ConnectionAccountsResourceImpl(new ConnectionAccountsApi(connection));
         this.connections = new ConnectionsResourceImpl(new ConnectionsApi(connection));
+        this.market = new MarketResourceImpl(new MarketApi(connection));
         this.options = new OptionsResourceImpl(new OptionsApi(connection));
         this.orders = new OrdersResourceImpl(new OrdersApi(connection));
         this.positions = new PositionsResourceImpl(new PositionsApi(connection));
         this.quotes = new QuotesResourceImpl(new QuotesApi(connection));
         this.signals = new SignalsResourceImpl(new SignalsApi(connection));
+        this.stocks = new StocksResourceImpl(new StocksApi(connection));
         this.strategies = new StrategiesResourceImpl(new StrategiesApi(connection));
         this.streaming = new StreamingResourceImpl(new StreamingApi(connection));
         this.subscriptions = new SubscriptionsResourceImpl(new SubscriptionsApi(connection));
@@ -127,6 +133,11 @@ public class TradersPostClient implements AutoCloseable {
     /** The operations of the "Account" group of the API. */
     public AccountResource account() {
         return account;
+    }
+
+    /** The operations of the "Analytics" group of the API. */
+    public AnalyticsResource analytics() {
+        return analytics;
     }
 
     /** The operations of the "Bars" group of the API. */
@@ -147,6 +158,11 @@ public class TradersPostClient implements AutoCloseable {
     /** The operations of the "Connections" group of the API. */
     public ConnectionsResource connections() {
         return connections;
+    }
+
+    /** The operations of the "Market" group of the API. */
+    public MarketResource market() {
+        return market;
     }
 
     /** The operations of the "Options" group of the API. */
@@ -172,6 +188,11 @@ public class TradersPostClient implements AutoCloseable {
     /** The operations of the "Signals" group of the API. */
     public SignalsResource signals() {
         return signals;
+    }
+
+    /** The operations of the "Stocks" group of the API. */
+    public StocksResource stocks() {
+        return stocks;
     }
 
     /** The operations of the "Strategies" group of the API. */
@@ -404,6 +425,129 @@ public class TradersPostClient implements AutoCloseable {
         @Override
         public AccountDetails get(RequestOptions options) {
             return Errors.call(options, () -> api.getAccount());
+        }
+    }
+
+    /** The operations of the "Analytics" group of the API. */
+    public interface AnalyticsResource {
+
+        /**
+         * Get the analytics breakdown.
+         * <p>The totals of the summary by symbol, strategy, connection account or asset class: how many trades each has, and their net and gross P&amp;L. Each trade is in one group, so the groups add up to the summary. By strategy, that is the strategy that opened the trade, and the trades no strategy opened are a group with a null {@code key}. {@code strategy_id} also finds the trades a strategy only closed, so a group can differ from the summary of that strategy. The filters are the ones of the Analytics page. {@code data_quality} says what the totals leave out. An account without access to Analytics gets a 404.  Needs the {@code read:analytics} scope.
+         * @param groupBy What to group the trades by: {@code symbol}, {@code strategy} (the one that opened the trade), {@code connection_account} or {@code asset_class}.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        AnalyticsGetBreakdownRequest getBreakdown(AnalyticsGroupBy groupBy);
+
+        /**
+         * Get the analytics calendar.
+         * <p>The calendar of the Analytics page: how many trades closed on each trading day, week or month of {@code interval}, with their net and gross P&amp;L. A futures trade closed after the session opens in the evening is on the next day. The filters are the ones of the Analytics page. {@code data_quality} says what the totals leave out. An account without access to Analytics gets a 404.  Needs the {@code read:analytics} scope.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        AnalyticsGetCalendarRequest getCalendar();
+
+        /**
+         * Get the cumulative P&amp;L.
+         * <p>The cumulative P&amp;L chart of the Analytics page: the closed trades of each trading day, or of each hour for a range of one day, and the running total of their net P&amp;L. It is not an equity curve: open positions, deposits and withdrawals are not in it. The filters are the ones of the Analytics page. {@code data_quality} says what the totals leave out. An account without access to Analytics gets a 404.  Needs the {@code read:analytics} scope.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        AnalyticsGetCumulativePnlRequest getCumulativePnl();
+
+        /**
+         * Get the analytics summary.
+         * <p>Every metric of the Analytics page for the closed trades of a range (today when none is sent), and the net P&amp;L by the hour the trades were entered. The trades are worked out from the fills at your brokers. The filters are the ones of the Analytics page. {@code data_quality} says what the totals leave out. Past results do not predict future results. An account without access to Analytics gets a 404.  Needs the {@code read:analytics} scope.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        AnalyticsGetSummaryRequest getSummary();
+
+        /**
+         * Get an analytics trade.
+         * <p>One trade of the Analytics page. A trade gets a new id when Analytics works it out again, so an id that was read before can be a 404 later: list the trades again. An account without access to Analytics gets a 404.  Needs the {@code read:analytics} scope.
+         * @param id The id of the trade.
+         * @return the answer of the API
+         * @throws TradersPostException if the API refuses the call or cannot be reached; see its subclasses
+         */
+        AnalyticsTrade getTrade(String id);
+
+        /**
+         * The same as {@link #getTrade(String)}, with id as a {@link java.util.UUID} (sent in lowercase, hyphenated).
+         *
+         * @param id the id
+         * @return the same as the method with text ids
+         */
+        default AnalyticsTrade getTrade(java.util.UUID id) {
+            return getTrade(id == null ? null : id.toString());
+        }
+
+        /**
+         * The same call with options for this call only: a timeout, an idempotency key, extra headers, a response callback.
+         *
+         * @param id The id of the trade.
+         * @param options the options of this call, or null for none
+         * @return the answer of the API
+         * @throws TradersPostException if the API refuses the call or cannot be reached; see its subclasses
+         */
+        AnalyticsTrade getTrade(String id, RequestOptions options);
+
+        /**
+         * The same as {@link #getTrade(String, RequestOptions)}, with id as a {@link java.util.UUID} (sent in lowercase, hyphenated).
+         *
+         * @param id the id
+         * @param options the options of this call, or null for none
+         * @return the same as the method with text ids
+         */
+        default AnalyticsTrade getTrade(java.util.UUID id, RequestOptions options) {
+            return getTrade(id == null ? null : id.toString(), options);
+        }
+
+        /**
+         * List analytics trades.
+         * <p>The trades list of the Analytics page: round trips worked out from the fills at your brokers, with their P&amp;L, fees, orders, strategies and fills. They are not the trades of {@code GET /v1/trades}, which are what a signal became. The filters are the ones of the Analytics page, and the range is today when none is sent. Read {@code data_quality} of {@code GET /v1/analytics/summary} with the same filters for what the list leaves out. Send {@code fields} to get only some of the members of each trade. An account without access to Analytics gets a 404.  Needs the {@code read:analytics} scope.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        AnalyticsListTradesRequest listTrades();
+    }
+
+    private static final class AnalyticsResourceImpl implements AnalyticsResource {
+        private final AnalyticsApi api;
+
+        private AnalyticsResourceImpl(AnalyticsApi api) {
+            this.api = api;
+        }
+
+        @Override
+        public AnalyticsGetBreakdownRequest getBreakdown(AnalyticsGroupBy groupBy) {
+            return new AnalyticsGetBreakdownRequest(api, groupBy);
+        }
+
+        @Override
+        public AnalyticsGetCalendarRequest getCalendar() {
+            return new AnalyticsGetCalendarRequest(api);
+        }
+
+        @Override
+        public AnalyticsGetCumulativePnlRequest getCumulativePnl() {
+            return new AnalyticsGetCumulativePnlRequest(api);
+        }
+
+        @Override
+        public AnalyticsGetSummaryRequest getSummary() {
+            return new AnalyticsGetSummaryRequest(api);
+        }
+
+        @Override
+        public AnalyticsTrade getTrade(String id) {
+            return getTrade(id, null);
+        }
+
+        @Override
+        public AnalyticsTrade getTrade(String id, RequestOptions options) {
+            return Errors.call(options, () -> api.getAnalyticsTrade(id));
+        }
+
+        @Override
+        public AnalyticsListTradesRequest listTrades() {
+            return new AnalyticsListTradesRequest(api);
         }
     }
 
@@ -712,7 +856,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Get the broker account.
-         * <p>The broker's own live view of the account of a connection account: its type, cash, equity, buying power and the balance per currency, read from the broker now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Every amount is a decimal string in US dollars. A figure the broker does not report is null, never a zero that reads as an empty account: {@code cash} for a broker that does not report cash, {@code previous_equity} for one that does not report the day's P&amp;L of the account, {@code unrealized_pl} for one that does not send the open P&amp;L with the account (add up the {@code unrealized_pl} of its positions instead), {@code opened_at} for one that does not send the date, {@code buying_power} for one that does not report buying power. A broker that reports neither cash nor buying power is a 422.  Needs the {@code read:trading} scope.
+         * <p>The broker's own live view of the account of a connection account: its type, cash, equity, buying power and the balance per currency, read from the broker now (never cached, so it counts against the broker read limit of 60 requests a minute for each connection account, shared by every token and app of the account). Every amount is a decimal string in US dollars. A figure the broker does not report is null, never a zero that reads as an empty account: {@code cash} for a broker that does not report cash, {@code previous_equity} for one that does not report the day's P&amp;L of the account, {@code unrealized_pl} for one that does not send the open P&amp;L with the account (add up the {@code unrealized_pl} of its positions instead), {@code opened_at} for one that does not send the date, {@code buying_power} for one that does not report buying power. ProjectX and the prop firms on it report the balance alone, as {@code equity}. An account the broker does not list is a 422.  Needs the {@code read:trading} scope.
          * @param id The id of the connection account.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
@@ -1364,6 +1508,60 @@ public class TradersPostClient implements AutoCloseable {
         }
     }
 
+    /** The operations of the "Market" group of the API. */
+    public interface MarketResource {
+
+        /**
+         * Get the market calendar.
+         * <p>The trading days of a market in a range of dates, oldest first, each with its pre-market, regular ({@code core}) and after-hours ({@code post}) times. A day the market does not trade on is not listed, so a weekday that is missing is a holiday. A day that closes early has {@code early_close: true} and its real times. Stocks and options follow the holidays and early closes of the US exchanges, updated once a day. The holidays are known for past days too. Early closes are not known for days before TradersPost began to keep them, nor further ahead than they are announced (about a year): {@code early_close} is {@code null} there and the times are those of a full day. Futures, forex and crypto follow their regular weekly hours: Sunday to Friday, 17:00 to 16:00 in Chicago, for futures (CME Globex; some products trade shorter hours); Sunday 17:00 to Friday 17:00 in New York for forex; and around the clock, in UTC days, for crypto. Holidays of futures and forex are not covered, which {@code holidays_covered} says.  Needs the {@code read:trading} scope.
+         * @param assetClass The market, named by what trades on it: us_equity (US stocks and ETFs), option (stock options), futures, crypto, crypto_futures or forex.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        MarketGetCalendarRequest getCalendar(MarketAssetClass assetClass);
+
+        /**
+         * Get the market clock.
+         * <p>Whether a market is open now: {@code phase} is {@code core} in the regular session, {@code pre} and {@code post} in the pre-market and after-hours of stocks, and {@code closed} otherwise. It also says when the phase ends, whether today is a trading day, and when the regular session next opens and closes. Holidays and early closes of stocks and options are taken into account. Futures and forex follow their regular weekly hours, so on a holiday the clock can say they are open when they are not: {@code holidays_covered} is false for them. Crypto never closes.  Needs the {@code read:trading} scope.
+         * @param assetClass The market, named by what trades on it: us_equity (US stocks and ETFs), option (stock options), futures, crypto, crypto_futures or forex.
+         * @return the answer of the API
+         * @throws TradersPostException if the API refuses the call or cannot be reached; see its subclasses
+         */
+        MarketClock getClock(MarketAssetClass assetClass);
+
+        /**
+         * The same call with options for this call only: a timeout, an idempotency key, extra headers, a response callback.
+         *
+         * @param assetClass The market, named by what trades on it: us_equity (US stocks and ETFs), option (stock options), futures, crypto, crypto_futures or forex.
+         * @param options the options of this call, or null for none
+         * @return the answer of the API
+         * @throws TradersPostException if the API refuses the call or cannot be reached; see its subclasses
+         */
+        MarketClock getClock(MarketAssetClass assetClass, RequestOptions options);
+    }
+
+    private static final class MarketResourceImpl implements MarketResource {
+        private final MarketApi api;
+
+        private MarketResourceImpl(MarketApi api) {
+            this.api = api;
+        }
+
+        @Override
+        public MarketGetCalendarRequest getCalendar(MarketAssetClass assetClass) {
+            return new MarketGetCalendarRequest(api, assetClass);
+        }
+
+        @Override
+        public MarketClock getClock(MarketAssetClass assetClass) {
+            return getClock(assetClass, null);
+        }
+
+        @Override
+        public MarketClock getClock(MarketAssetClass assetClass, RequestOptions options) {
+            return Errors.call(options, () -> api.getMarketClock(assetClass));
+        }
+    }
+
     /** The operations of the "Options" group of the API. */
     public interface OptionsResource {
 
@@ -1474,7 +1672,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Cancel the open orders of a connection account.
-         * <p>Asks the broker to cancel every open order of the account (a broker with one cancel-everything call gets that one call when no filter is sent, whatever the number of orders; any other broker is sent one request per order, all started together before any answer is read, and more than 5 matching orders is a 422 {@code too_many_orders} with nothing sent: send {@code symbols} to cancel fewer at a time, and a dry run is refused the same way), or only the open orders in the {@code symbols} and {@code asset_classes} you name (both given: an order must match both, so <code>symbols=AAPL&amp;asset_classes=crypto</code> matches nothing, as AAPL is a stock). A list that is sent but empty ({@code symbols=}) is a 422, never read as every order. A filter that matches no open order cancels nothing and answers {@code applied}. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. A cancel the broker accepted is not the same as an order that is gone: read the open orders to confirm, and an order in {@code failed} may still be working at the broker. A cancel is harmless to repeat, so a call that fails does not use its key up (the same key runs again, and cancels only what is still open) except after a lost connection to our database, whose answer says the key is kept. If an error stops the cancel half way the answer is still 200 with {@code stopped} true: the orders in {@code canceled_order_ids} were accepted, those in {@code unknown_order_ids} may have been canceled, those in {@code not_attempted_order_ids} were not sent, and, as for any 200, the same key replays that answer. Read the open orders, then cancel what remains with a new key. With {@code previewCancelAll} it lists the open orders a cancel would act on and cancels nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
+         * <p>Asks the broker to cancel every open order of the account (a broker with one cancel-everything call gets that one call when no filter is sent, whatever the number of orders; any other broker is sent one request per order, all started together before any answer is read, and more than 5 matching orders is a 422 {@code too_many_orders} with nothing sent: send {@code symbols} to cancel fewer at a time, and a dry run is refused the same way), or only the open orders in the {@code symbols} and {@code asset_classes} you name (both given: an order must match both, so <code>symbols=AAPL&amp;asset_classes=crypto</code> matches nothing, as AAPL is a stock). A list that is sent but empty ({@code symbols=}) is a 422, never read as every order. A filter that matches no open order cancels nothing and answers {@code applied}. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. A cancel the broker accepted is not the same as an order that is gone: read the open orders to confirm, and an order in {@code failed} may still be working at the broker. When the broker refuses the cancel of one order, the order is read once, and one it has canceled itself (the stop loss that goes with a canceled take profit) counts as canceled. A cancel is harmless to repeat, so a call that fails does not use its key up (the same key runs again, and cancels only what is still open) except after a lost connection to our database, whose answer says the key is kept. If an error stops the cancel half way the answer is still 200 with {@code stopped} true: the orders in {@code canceled_order_ids} were accepted, those in {@code unknown_order_ids} may have been canceled, those in {@code not_attempted_order_ids} were not sent, and, as for any 200, the same key replays that answer. Read the open orders, then cancel what remains with a new key. With {@code previewCancelAll} it lists the open orders a cancel would act on and cancels nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
          * @param id The id of the connection account.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
@@ -1493,7 +1691,7 @@ public class TradersPostClient implements AutoCloseable {
         /**
          * Preview: cancel the open orders of a connection account.
          * <p>Sends the call as a dry run: nothing is changed, and the answer says what would happen. The write is the method without the preview prefix.
-         * Asks the broker to cancel every open order of the account (a broker with one cancel-everything call gets that one call when no filter is sent, whatever the number of orders; any other broker is sent one request per order, all started together before any answer is read, and more than 5 matching orders is a 422 {@code too_many_orders} with nothing sent: send {@code symbols} to cancel fewer at a time, and a dry run is refused the same way), or only the open orders in the {@code symbols} and {@code asset_classes} you name (both given: an order must match both, so <code>symbols=AAPL&amp;asset_classes=crypto</code> matches nothing, as AAPL is a stock). A list that is sent but empty ({@code symbols=}) is a 422, never read as every order. A filter that matches no open order cancels nothing and answers {@code applied}. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. A cancel the broker accepted is not the same as an order that is gone: read the open orders to confirm, and an order in {@code failed} may still be working at the broker. A cancel is harmless to repeat, so a call that fails does not use its key up (the same key runs again, and cancels only what is still open) except after a lost connection to our database, whose answer says the key is kept. If an error stops the cancel half way the answer is still 200 with {@code stopped} true: the orders in {@code canceled_order_ids} were accepted, those in {@code unknown_order_ids} may have been canceled, those in {@code not_attempted_order_ids} were not sent, and, as for any 200, the same key replays that answer. Read the open orders, then cancel what remains with a new key. With {@code previewCancelAll} it lists the open orders a cancel would act on and cancels nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
+         * Asks the broker to cancel every open order of the account (a broker with one cancel-everything call gets that one call when no filter is sent, whatever the number of orders; any other broker is sent one request per order, all started together before any answer is read, and more than 5 matching orders is a 422 {@code too_many_orders} with nothing sent: send {@code symbols} to cancel fewer at a time, and a dry run is refused the same way), or only the open orders in the {@code symbols} and {@code asset_classes} you name (both given: an order must match both, so <code>symbols=AAPL&amp;asset_classes=crypto</code> matches nothing, as AAPL is a stock). A list that is sent but empty ({@code symbols=}) is a 422, never read as every order. A filter that matches no open order cancels nothing and answers {@code applied}. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. A cancel the broker accepted is not the same as an order that is gone: read the open orders to confirm, and an order in {@code failed} may still be working at the broker. When the broker refuses the cancel of one order, the order is read once, and one it has canceled itself (the stop loss that goes with a canceled take profit) counts as canceled. A cancel is harmless to repeat, so a call that fails does not use its key up (the same key runs again, and cancels only what is still open) except after a lost connection to our database, whose answer says the key is kept. If an error stops the cancel half way the answer is still 200 with {@code stopped} true: the orders in {@code canceled_order_ids} were accepted, those in {@code unknown_order_ids} may have been canceled, those in {@code not_attempted_order_ids} were not sent, and, as for any 200, the same key replays that answer. Read the open orders, then cancel what remains with a new key. With {@code previewCancelAll} it lists the open orders a cancel would act on and cancels nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
          * @param id The id of the connection account.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
          */
@@ -1693,7 +1891,7 @@ public class TradersPostClient implements AutoCloseable {
 
         /**
          * Close a position of a connection account.
-         * <p>Closes the open position of the account in one symbol by sending the exit order to the broker, and answers with the position and the order as the {@code result}. An exit order the broker accepted is always a 200, never an error. The exit order is not read back, so its {@code status} is {@code submitted} and its fills are empty until you read the order: do not close again. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. <b>It is never retried.</b> Whatever the failure was after the request started, the key stays used, and the same key is then refused with 409: read the orders and positions first, and only if the position is still open send it again with a new key. A refusal before anything was sent (an account, mode or position that is not there, a broker that could not be read) says so and still keeps the key. A close of a position that another request is closing at the same moment (with another key or none) sends nothing and answers 409 {@code position_close_in_progress}; the other close may still place its exit order, so read the orders and positions first. A close that already finished does not stop a second one: a position whose exit order is still open (sent outside the market hours) is still open, and closing it again sends another exit order. With {@code previewClose} it finds the position a close would act on and sends nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit. The symbol is written in any form a signal ticker takes ({@code BTCUSD}, {@code BTC-USD} and {@code BTC%2FUSD} are the same crypto pair); a path that is no symbol is a 422 {@code invalid_symbol}. Send {@code asset_class} when the symbol alone is ambiguous (ES is a stock and a futures root): the position is then read in that class only.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
+         * <p>Closes the open position of the account in one symbol by sending the exit order to the broker, and answers with the position and the order as the {@code result}. An exit order the broker accepted is always a 200, never an error. The exit order is not read back, so its {@code status} is {@code submitted} and its fills are empty until you read the order: do not close again. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. <b>It is never retried.</b> When it fails after the request started, the key stays used, and the same key is then refused with 409: read the orders and positions first, and only if the position is still open send it again with a new key. A refusal before anything was sent (an account, mode or position that is not there, a broker that could not be read) and a close the broker refused for certain ({@code position_close_failed} without {@code outcome_unknown}) free the key. A broker such as Alpaca holds the shares for the open take profit and stop loss and refuses the close: cancel those orders, wait until the trading stream says they are canceled, then close. A close of a position that another request is closing at the same moment (with another key or none) sends nothing and answers 409 {@code position_close_in_progress}; the other close may still place its exit order, so read the orders and positions first. A close that already finished does not stop a second one: a position whose exit order is still open (sent outside the market hours) is still open, and closing it again sends another exit order. With {@code previewClose} it finds the position a close would act on and sends nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit. The symbol is written in any form a signal ticker takes ({@code BTCUSD}, {@code BTC-USD} and {@code BTC%2FUSD} are the same crypto pair); a path that is no symbol is a 422 {@code invalid_symbol}. Send {@code asset_class} when the symbol alone is ambiguous (ES is a stock and a futures root): the position is then read in that class only.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
          * @param id The id of the connection account.
          * @param symbol The symbol of the position, in any form a signal ticker accepts.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
@@ -1714,7 +1912,7 @@ public class TradersPostClient implements AutoCloseable {
         /**
          * Preview: close a position of a connection account.
          * <p>Sends the call as a dry run: nothing is changed, and the answer says what would happen. The write is the method without the preview prefix.
-         * Closes the open position of the account in one symbol by sending the exit order to the broker, and answers with the position and the order as the {@code result}. An exit order the broker accepted is always a 200, never an error. The exit order is not read back, so its {@code status} is {@code submitted} and its fills are empty until you read the order: do not close again. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. <b>It is never retried.</b> Whatever the failure was after the request started, the key stays used, and the same key is then refused with 409: read the orders and positions first, and only if the position is still open send it again with a new key. A refusal before anything was sent (an account, mode or position that is not there, a broker that could not be read) says so and still keeps the key. A close of a position that another request is closing at the same moment (with another key or none) sends nothing and answers 409 {@code position_close_in_progress}; the other close may still place its exit order, so read the orders and positions first. A close that already finished does not stop a second one: a position whose exit order is still open (sent outside the market hours) is still open, and closing it again sends another exit order. With {@code previewClose} it finds the position a close would act on and sends nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit. The symbol is written in any form a signal ticker takes ({@code BTCUSD}, {@code BTC-USD} and {@code BTC%2FUSD} are the same crypto pair); a path that is no symbol is a 422 {@code invalid_symbol}. Send {@code asset_class} when the symbol alone is ambiguous (ES is a stock and a futures root): the position is then read in that class only.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
+         * Closes the open position of the account in one symbol by sending the exit order to the broker, and answers with the position and the order as the {@code result}. An exit order the broker accepted is always a 200, never an error. The exit order is not read back, so its {@code status} is {@code submitted} and its fills are empty until you read the order: do not close again. It needs the write scope of the side the account trades in ({@code write:trading:paper} or {@code write:trading:live}). The Idempotency-Key is optional: send one when you may retry. <b>It is never retried.</b> When it fails after the request started, the key stays used, and the same key is then refused with 409: read the orders and positions first, and only if the position is still open send it again with a new key. A refusal before anything was sent (an account, mode or position that is not there, a broker that could not be read) and a close the broker refused for certain ({@code position_close_failed} without {@code outcome_unknown}) free the key. A broker such as Alpaca holds the shares for the open take profit and stop loss and refuses the close: cancel those orders, wait until the trading stream says they are canceled, then close. A close of a position that another request is closing at the same moment (with another key or none) sends nothing and answers 409 {@code position_close_in_progress}; the other close may still place its exit order, so read the orders and positions first. A close that already finished does not stop a second one: a position whose exit order is still open (sent outside the market hours) is still open, and closing it again sends another exit order. With {@code previewClose} it finds the position a close would act on and sends nothing; a dry run needs no key and, as it reads the broker, counts against the broker read rate limit. The symbol is written in any form a signal ticker takes ({@code BTCUSD}, {@code BTC-USD} and {@code BTC%2FUSD} are the same crypto pair); a path that is no symbol is a 422 {@code invalid_symbol}. Send {@code asset_class} when the symbol alone is ambiguous (ES is a stock and a futures root): the position is then read in that class only.  Needs, by what the call acts on, one of: {@code write:trading:paper}; {@code write:trading:live}.
          * @param id The id of the connection account.
          * @param symbol The symbol of the position, in any form a signal ticker accepts.
          * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
@@ -2035,6 +2233,42 @@ public class TradersPostClient implements AutoCloseable {
         @Override
         public SignalsPreviewSubmitRequest previewSubmit(SubmitSignalInput body) {
             return new SignalsPreviewSubmitRequest(api, body);
+        }
+    }
+
+    /** The operations of the "Stocks" group of the API. */
+    public interface StocksResource {
+
+        /**
+         * List stock dividends.
+         * <p>Cash dividends of stocks and ETFs, newest first, with the announced ones. A dividend paid in shares is in {@code GET /v1/stocks/splits}. Narrow them with {@code symbol} and a range of ex-dividend dates ({@code start_date}, {@code end_date}, both included). Use them to mark a chart, or to adjust a price from before a dividend. A symbol that never paid one is an empty list, and a stock can have several on one day. The whole list is longer than its pages reach: to read the dividends of every stock, read one range of dates at a time. The list is updated once a day.  Needs the {@code read:trading} scope.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        StocksListDividendsRequest listDividends();
+
+        /**
+         * List stock splits.
+         * <p>Stock splits, reverse splits and stock dividends, newest first, with the announced ones that have not taken effect yet. Narrow them with {@code symbol} and a range of execution dates ({@code start_date}, {@code end_date}, both included). Use them to mark a chart, or to adjust a price or a quantity from before a split. A symbol that never split is an empty list, and a stock has at most one row a day. On a few days a stock has two splits, and {@code split_from} and {@code split_to} are the ratio of only one of them: to adjust a quantity, divide it by {@code historical_adjustment_factor}, which covers both. The list is updated once a day.  Needs the {@code read:trading} scope.
+         * @return a request. Sets the optional parameters on the returned request, then sends it with {@code execute()}.
+         */
+        StocksListSplitsRequest listSplits();
+    }
+
+    private static final class StocksResourceImpl implements StocksResource {
+        private final StocksApi api;
+
+        private StocksResourceImpl(StocksApi api) {
+            this.api = api;
+        }
+
+        @Override
+        public StocksListDividendsRequest listDividends() {
+            return new StocksListDividendsRequest(api);
+        }
+
+        @Override
+        public StocksListSplitsRequest listSplits() {
+            return new StocksListSplitsRequest(api);
         }
     }
 

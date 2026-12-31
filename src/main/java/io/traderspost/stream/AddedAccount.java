@@ -1,27 +1,29 @@
 package io.traderspost.stream;
 
+import io.traderspost.model.StreamChannel;
 import io.traderspost.model.TradingMode;
+import java.util.List;
 
-/** Where a message comes from: a connection account (with its mode and broker), or a market data feed of TradersPost. */
-public final class StreamSource {
+/** A connection account the credential may stream from here on. */
+public final class AddedAccount {
     private final String connectionAccountId;
     private final TradingMode mode;
     private final String brokerSlug;
     private final String platformBrokerSlug;
-    private final String source;
+    private final List<StreamChannel> channels;
 
-    StreamSource(String connectionAccountId, TradingMode mode, String brokerSlug, String platformBrokerSlug, String source) {
+    AddedAccount(String connectionAccountId, TradingMode mode, String brokerSlug, String platformBrokerSlug, List<StreamChannel> channels) {
         this.connectionAccountId = connectionAccountId;
         this.mode = mode;
         this.brokerSlug = brokerSlug;
         this.platformBrokerSlug = platformBrokerSlug;
-        this.source = source;
+        this.channels = channels;
     }
 
     /**
-     * The connection account, for a message of an account.
+     * The id of the connection account.
      *
-     * @return the id, or null for a market data feed
+     * @return the id
      */
     public String getConnectionAccountId() {
         return connectionAccountId;
@@ -30,7 +32,7 @@ public final class StreamSource {
     /**
      * Paper or live.
      *
-     * @return the mode, or null for a market data feed
+     * @return the mode
      */
     public TradingMode getMode() {
         return mode;
@@ -39,7 +41,7 @@ public final class StreamSource {
     /**
      * The broker the user sees, such as {@code topstep}.
      *
-     * @return the slug, or null for a market data feed
+     * @return the slug
      */
     public String getBrokerSlug() {
         return brokerSlug;
@@ -48,23 +50,23 @@ public final class StreamSource {
     /**
      * The platform that carries the account's streams, such as {@code projectx} for {@code topstep}.
      *
-     * @return the slug, or null for a market data feed
+     * @return the slug
      */
     public String getPlatformBrokerSlug() {
         return platformBrokerSlug;
     }
 
     /**
-     * The id of the market data feed, such as {@code massive}.
+     * The channels this endpoint carries for it.
      *
-     * @return the id, or null for an account
+     * @return the channels, empty when there are none
      */
-    public String getSource() {
-        return source;
+    public List<StreamChannel> getChannels() {
+        return channels;
     }
 
     @Override
     public String toString() {
-        return source != null ? "StreamSource(source=" + source + ")" : "StreamSource(account=" + connectionAccountId + ", mode=" + mode + ", broker=" + brokerSlug + ")";
+        return "AddedAccount(connectionAccountId=" + connectionAccountId + ", mode=" + mode + ", brokerSlug=" + brokerSlug + ", platformBrokerSlug=" + platformBrokerSlug + ", channels=" + channels + ")";
     }
 }

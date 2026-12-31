@@ -142,7 +142,7 @@ public final class FakeGateway implements Closeable {
             if (op2.equals("ping") && answerPings) c.sendText("{\"type\":\"pong\",\"id\":\"" + id + "\"}");
             else if (op2.equals("subscribe")) {
                 c.sendText("{\"type\":\"subscribed\",\"id\":\"" + id + "\",\"subscription_id\":\"sub_1\",\"channels\":[\"quotes\"],\"accounts\":[],\"sources\":[],\"rejected_symbols\":[]}");
-                c.sendText("{\"type\":\"quote\",\"subscriptions\":[\"sub_1\"],\"source\":{\"source\":\"massive\"},\"data\":{\"symbol\":\"AAPL\",\"asset_class\":\"us_equity\",\"bid\":\"191.68\",\"ask\":\"191.71\",\"last\":\"191.695\",\"mark\":\"191.695\",\"quoted_at\":\"2026-01-02T15:04:05Z\",\"status\":\"realtime\",\"source\":\"sip\"}}");
+                c.sendText("{\"type\":\"quote\",\"subscriptions\":[\"sub_1\"],\"context\":{\"source\":\"massive\"},\"channel\":\"quotes\",\"event\":null,\"occurred_at\":\"2026-01-02T15:04:05Z\",\"data\":{\"quote\":{\"symbol\":\"AAPL\",\"asset_class\":\"us_equity\",\"bid\":\"191.68\",\"ask\":\"191.71\",\"last\":\"191.695\",\"mark\":\"191.695\",\"quoted_at\":\"2026-01-02T15:04:05Z\",\"status\":\"realtime\",\"source\":\"sip\"}}}");
                 Script sc = c.index < scripts.size() ? scripts.get(c.index) : null;
                 if (sc != null) sc.afterSubscribe(c);
             } else if (op2.equals("reauthorize")) c.sendText("{\"type\":\"reauthorized\",\"id\":\"" + id + "\",\"expires_at\":\"" + expiresAt + "\"}");
